@@ -1,0 +1,143 @@
+package com.example.demo.storage;
+
+
+import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * A thread-safe database that manages multiple tables.
+ * This class provides a central registry for all tables in the database.
+ */
+public class Database {
+    private final String name;
+    private final ConcurrentHashMap<String, Table> tables;
+
+    /**
+     * Creates a new database with the specified name.
+     *
+     * @param name the name of the database
+     */
+    public Database(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Database name cannot be null or empty");
+        }
+        this.name = name;
+        this.tables = new ConcurrentHashMap<>();
+    }
+
+    /**
+     * Gets the name of this database.
+     *
+     * @return the database name
+     */
+    public String getName() {
+        return name;
+    }
+
+    /**
+     * Creates a new table with the specified name.
+     *
+     * @param tableName the name of the table to create
+     * @return the created table
+     * @throws IllegalStateException if a table with the same name already exists
+     */
+    public Table createTable(String tableName) {
+        Objects.requireNonNull(tableName, "Table name cannot be null");
+
+        Table table = new Table(tableName);
+        Table existing = tables.putIfAbsent(tableName.toLowerCase(), table);
+
+        if (existing != null) {
+            throw new IllegalStateException("Table '" + tableName + "' already exists");
+        }
+
+        return table;
+    }
+
+    /**
+     * Gets a table by name (case-insensitive).
+     *
+     * @param tableName the name of the table
+     * @return the table, or null if not found
+     */
+    public Table getTable(String tableName) {
+        Objects.requireNonNull(tableName, "Table name cannot be null");
+        return tables.get(tableName.toLowerCase());
+    }
+
+    /**
+     * Gets a table by name, creating it if it doesn't exist.
+     *
+     * @param tableName the name of the table
+     * @return the existing or newly created table
+     */
+    public Table getOrCreateTable(String tableName) {
+        Objects.requireNonNull(tableName, "Table name cannot be null");
+
+        return tables.computeIfAbsent(tableName.toLowerCase(), name -> new Table(name));
+    }
+
+    /**
+     * Drops a table by name.
+     *
+     * @param tableName the name of the table to drop
+     * @return true if the table was dropped, false if it didn't exist
+     */
+    public boolean dropTable(String tableName) {
+        Objects.requireNonNull(tableName, "Table name cannot be null");
+        return tables.remove(tableName.toLowerCase()) != null;
+    }
+
+    /**
+     * Checks if a table exists.
+     *
+     * @param tableName the name of the table
+     * @return true if the table exists
+     */
+    public boolean hasTable(String tableName) {
+        Objects.requireNonNull(tableName, "Table name cannot be null");
+        return tables.containsKey(tableName.toLowerCase());
+    }
+
+    /**
+     * Gets all table names in this database.
+     *
+     * @return a set of table names
+     */
+    public java.util.Set<String> getTableNames() {
+        return Collections.unmodifiableSet(tables.keySet());
+    }
+
+    /**
+     * Gets all tables in this database.
+     *
+     * @return an unmodifiable map of table names to tables
+     */
+    public Map<String, Table> getTables() {
+        return Collections.unmodifiableMap(new java.util.HashMap<>(tables));
+    }
+
+    /**
+     * Gets the number of tables in this database.
+     *
+     * @return the table count
+     */
+    public int getTableCount() {
+        return tables.size();
+    }
+
+    /**
+     * Clears all tables from this database.
+     */
+    public void clear() {
+        tables.clear();
+    }
+
+    @Override
+    public String toString() {
+        return "Database{name='" + name + "', tableCount=" + tables.size() + '}';
+    }
+}
+

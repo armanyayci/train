@@ -1,0 +1,117 @@
+package com.example.demo.lexer;
+
+
+/**
+ * Enumeration of all token types for the custom database syntax.
+ *
+ * Supported commands:
+ * - SAVE <entity_type> "name" FIELD_NAME value
+ * - FETCH <entity_type> [GIVEN condition]
+ * - DELETE <entity_type> [GIVEN condition]
+ * - UPDATE <entity_type> SET field=value GIVEN condition
+ */
+public enum TokenType {
+    // Keywords
+    SAVE("SAVE"),
+    FETCH("FETCH"),
+    DELETE("DELETE"),
+    UPDATE("UPDATE"),
+    SET("SET"),
+    GIVEN("GIVEN"),
+
+    // Entity types (can be extended)
+    SUPPLIER("SUPPLIER"),
+    SUPPLIERS("SUPPLIERS"),
+    PRODUCT("PRODUCT"),
+    PRODUCTS("PRODUCTS"),
+    CUSTOMER("CUSTOMER"),
+    CUSTOMERS("CUSTOMERS"),
+    ORDER("ORDER"),
+    ORDERS("ORDERS"),
+
+    // Literals
+    STRING("STRING"),
+    INTEGER("INTEGER"),
+    DECIMAL("DECIMAL"),
+    IDENTIFIER("IDENTIFIER"),
+
+    // Operators
+    GREATER_THAN(">"),
+    LESS_THAN("<"),
+    EQUALS("="),
+    GREATER_THAN_OR_EQUAL(">="),
+    LESS_THAN_OR_EQUAL("<="),
+    NOT_EQUAL("!="),
+
+    // Delimiters
+    COMMA(","),
+
+    // Special
+    EOF("EOF"),
+    UNKNOWN("UNKNOWN");
+
+    private final String symbol;
+
+    TokenType(String symbol) {
+        this.symbol = symbol;
+    }
+
+    public String getSymbol() {
+        return symbol;
+    }
+
+    /**
+     * Checks if a string matches a keyword token type.
+     *
+     * @param text the text to check
+     * @return the matching TokenType or null if not a keyword
+     */
+    public static TokenType getKeyword(String text) {
+        if (text == null) {
+            return null;
+        }
+        String upperText = text.toUpperCase();
+        for (TokenType type : values()) {
+            // Skip non-keyword types
+            if (type == STRING || type == INTEGER || type == DECIMAL ||
+                    type == IDENTIFIER || type == EOF || type == UNKNOWN ||
+                    type == COMMA) {
+                continue;
+            }
+            if (type.getSymbol().equalsIgnoreCase(upperText)) {
+                return type;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks if this token type is an operator.
+     *
+     * @return true if this is an operator token
+     */
+    public boolean isOperator() {
+        return this == GREATER_THAN || this == LESS_THAN ||
+                this == EQUALS || this == GREATER_THAN_OR_EQUAL ||
+                this == LESS_THAN_OR_EQUAL || this == NOT_EQUAL;
+    }
+
+    /**
+     * Checks if this token type is a literal value.
+     *
+     * @return true if this is a literal token
+     */
+    public boolean isLiteral() {
+        return this == STRING || this == INTEGER || this == DECIMAL;
+    }
+
+    /**
+     * Checks if this token type is a command keyword.
+     *
+     * @return true if this is a command keyword
+     */
+    public boolean isCommand() {
+        return this == SAVE || this == FETCH || this == DELETE || this == UPDATE;
+    }
+}
+
