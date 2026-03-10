@@ -103,6 +103,104 @@ public class Demo {
         executeCommand(database, fetchExactPrice);
         System.out.println();
 
+        // ===== Multiple AND Conditions =====
+        System.out.println("\n=== Multiple AND Conditions ===\n");
+
+        // Fetch suppliers with rating > 4 AND status = "Active"
+        String fetchHighRatedActive = "FETCH SUPPLIERS GIVEN RATING > 4 AND STATUS = \"Active\"";
+        System.out.println("Command: " + fetchHighRatedActive);
+        executeCommand(database, fetchHighRatedActive);
+        System.out.println();
+
+        // Fetch suppliers with rating >= 4 AND status = "Active"
+        String fetchGoodRatedActive = "FETCH SUPPLIERS GIVEN RATING >= 4 AND STATUS = \"Active\"";
+        System.out.println("Command: " + fetchGoodRatedActive);
+        executeCommand(database, fetchGoodRatedActive);
+        System.out.println();
+
+        // Fetch products with price < 50 AND stock > 200
+        String fetchAffordableHighStock = "FETCH PRODUCTS GIVEN PRICE < 50 AND STOCK > 200";
+        System.out.println("Command: " + fetchAffordableHighStock);
+        executeCommand(database, fetchAffordableHighStock);
+        System.out.println();
+
+        // ===== OR Conditions =====
+        System.out.println("\n=== OR Conditions ===\n");
+
+        // Fetch suppliers with status = "Active" OR status = "Pending"
+        String fetchActiveOrPending = "FETCH SUPPLIERS GIVEN STATUS = \"Active\" OR STATUS = \"Pending\"";
+        System.out.println("Command: " + fetchActiveOrPending);
+        executeCommand(database, fetchActiveOrPending);
+        System.out.println();
+
+        // Fetch suppliers with rating = 3 OR rating = 5
+        String fetchRating3Or5 = "FETCH SUPPLIERS GIVEN RATING = 3 OR RATING = 5";
+        System.out.println("Command: " + fetchRating3Or5);
+        executeCommand(database, fetchRating3Or5);
+        System.out.println();
+
+        // ===== Combined AND/OR Conditions =====
+        System.out.println("\n=== Combined AND/OR Conditions ===\n");
+
+        // Fetch suppliers with rating >= 4 AND (status = "Active" OR status = "Pending")
+        String fetchRatedActiveOrPending = "FETCH SUPPLIERS GIVEN RATING >= 4 AND STATUS = \"Active\" OR STATUS = \"Pending\"";
+        System.out.println("Command: " + fetchRatedActiveOrPending);
+        executeCommand(database, fetchRatedActiveOrPending);
+        System.out.println();
+
+        // ===== String Filtering Conditions =====
+        System.out.println("\n=== String Filtering Conditions ===\n");
+
+        // Fetch suppliers with name CONTAINS "Tech"
+        String fetchTechSuppliers = "FETCH SUPPLIERS GIVEN name CONTAINS \"Tech\"";
+        System.out.println("Command: " + fetchTechSuppliers);
+        executeCommand(database, fetchTechSuppliers);
+        System.out.println();
+
+        // Fetch products with name STARTS_WITH "Budget"
+        String fetchBudgetProducts = "FETCH PRODUCTS GIVEN name STARTS_WITH \"Budget\"";
+        System.out.println("Command: " + fetchBudgetProducts);
+        executeCommand(database, fetchBudgetProducts);
+        System.out.println();
+
+        // Fetch suppliers with name CONTAINS "Corp" OR name CONTAINS "Inc"
+        String fetchCorpOrInc = "FETCH SUPPLIERS GIVEN name CONTAINS \"Corp\" OR name CONTAINS \"Inc\"";
+        System.out.println("Command: " + fetchCorpOrInc);
+        executeCommand(database, fetchCorpOrInc);
+        System.out.println();
+
+        // Fetch suppliers with name STARTS_WITH \"Premium\" AND RATING = 5
+        String fetchPremiumRated = "FETCH SUPPLIERS GIVEN name STARTS_WITH \"Premium\" AND RATING = 5";
+        System.out.println("Command: " + fetchPremiumRated);
+        executeCommand(database, fetchPremiumRated);
+        System.out.println();
+
+        // ===== BACKUP and RESTORE Commands =====
+        System.out.println("\n=== BACKUP and RESTORE Commands ===\n");
+
+        // Backup the database
+        String backupCommand = "BACKUP TO \"backup.db\"";
+        System.out.println("Command: " + backupCommand);
+        executeCommand(database, backupCommand);
+        System.out.println();
+
+        // Clear the database
+        System.out.println("Clearing database...");
+        database.clear();
+        System.out.println("Database tables: " + database.getTableNames());
+        System.out.println();
+
+        // Restore the database
+        String restoreCommand = "RESTORE FROM \"backup.db\"";
+        System.out.println("Command: " + restoreCommand);
+        executeCommand(database, restoreCommand);
+        System.out.println();
+
+        // Fetch all suppliers to verify restore
+        System.out.println("Verifying restore...");
+        executeCommand(database, "FETCH SUPPLIERS");
+        System.out.println();
+
         // ===== Show Final Database State =====
         System.out.println("\n=== Final Database State ===");
         System.out.println("Tables: " + database.getTableNames());

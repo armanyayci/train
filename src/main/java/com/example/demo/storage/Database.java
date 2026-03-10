@@ -1,6 +1,7 @@
 package com.example.demo.storage;
 
 
+import java.io.*;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
@@ -10,9 +11,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * A thread-safe database that manages multiple tables.
  * This class provides a central registry for all tables in the database.
  */
-public class Database {
+public class Database implements Serializable {
+    private static final long serialVersionUID = 1L;
     private final String name;
-    private final ConcurrentHashMap<String, Table> tables;
+    private ConcurrentHashMap<String, Table> tables;
 
     /**
      * Creates a new database with the specified name.
@@ -25,6 +27,32 @@ public class Database {
         }
         this.name = name;
         this.tables = new ConcurrentHashMap<>();
+    }
+
+    /**
+     * Backs up the database to a file.
+     *
+     * @param fileName the name of the file to save to
+     * @throws IOException if an I/O error occurs
+     */
+    public void backup(String fileName) throws IOException {
+        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(fileName))) {
+            oos.writeObject(this.tables);
+        }
+    }
+
+    /**
+     * Restores the database from a backup file.
+     *
+     * @param fileName the name of the file to load from
+     * @throws IOException if an I/O error occurs
+     * @throws ClassNotFoundException if the class of a serialized object cannot be found
+     */
+    @SuppressWarnings("unchecked")
+    public void restore(String fileName) throws IOException, ClassNotFoundException {
+        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(fileName))) {
+            this.tables = (ConcurrentHashMap<String, Table>) ois.readObject();
+        }
     }
 
     /**

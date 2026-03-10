@@ -7,6 +7,7 @@ import com.example.demo.model.Record;
 import com.example.demo.storage.Database;
 import com.example.demo.storage.Table;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -65,12 +66,56 @@ public class Parser {
                 return parseSave();
             case FETCH:
                 return parseFetch();
+            case BACKUP:
+                return parseBackup();
+            case RESTORE:
+                return parseRestore();
             case DELETE:
                 return ParseResult.error("DELETE command not yet implemented");
             case UPDATE:
                 return ParseResult.error("UPDATE command not yet implemented");
             default:
                 return ParseResult.error("Unknown command: " + firstToken.getType());
+        }
+    }
+
+    /**
+     * Parses a BACKUP TO command.
+     * Syntax: BACKUP TO "filename"
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseBackup() {
+        consume(TokenType.BACKUP, "Expected BACKUP keyword");
+        consume(TokenType.TO, "Expected TO keyword after BACKUP");
+        Token fileNameToken = consume(TokenType.STRING, "Expected backup filename as a string literal");
+        String fileName = (String) fileNameToken.getLiteral();
+
+        try {
+            database.backup(fileName);
+            return ParseResult.success("Database successfully backed up to " + fileName);
+        } catch (Exception e) {
+            return ParseResult.error("Failed to backup database: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a RESTORE FROM command.
+     * Syntax: RESTORE FROM "filename"
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseRestore() {
+        consume(TokenType.RESTORE, "Expected RESTORE keyword");
+        consume(TokenType.FROM, "Expected FROM keyword after RESTORE");
+        Token fileNameToken = consume(TokenType.STRING, "Expected backup filename as a string literal");
+        String fileName = (String) fileNameToken.getLiteral();
+
+        try {
+            database.restore(fileName);
+            return ParseResult.success("Database successfully restored from " + fileName);
+        } catch (Exception e) {
+            return ParseResult.error("Failed to restore database: " + e.getMessage());
         }
     }
 
@@ -134,12 +179,14 @@ public class Parser {
 
     /**
      * Parses a FETCH command.
-     * Syntax: FETCH <entity_type_plural> [GIVEN <field> <operator> <value>]
+     * Syntax: FETCH <entity_type_plural> [GIVEN <conditions>]
      *
      * Examples:
      * - FETCH SUPPLIERS
      * - FETCH SUPPLIERS GIVEN RATING > 4
      * - FETCH PRODUCTS GIVEN PRICE <= 99.99
+     * - FETCH SUPPLIERS GIVEN RATING > 4 AND STATUS = "Active"
+     * - FETCH SUPPLIERS GIVEN STATUS = "Active" OR STATUS = "Pending"
      *
      * @return a ParseResult containing the fetched records
      */
@@ -163,11 +210,11 @@ public class Parser {
         if (check(TokenType.GIVEN)) {
             advance(); // consume GIVEN
 
-            // Parse the condition: <field> <operator> <value>
-            Condition condition = parseCondition();
+            // Parse conditions with AND/OR support
+            List<List<Condition>> orGroups = parseConditions();
 
-            // Build predicate from condition
-            Predicate<Record> predicate = buildPredicate(condition);
+            // Build combined predicate from all conditions (AND/OR logic)
+            Predicate<Record> predicate = buildOrPredicate(orGroups);
 
             // Execute query with predicate
             results = table.find(predicate);
@@ -177,6 +224,51 @@ public class Parser {
         }
 
         return ParseResult.success("Found " + results.size() + " record(s) in " + tableName, results);
+    }
+
+    /**
+     * Parses conditions with AND/OR support.
+     * Syntax: <and_condition> [OR <and_condition> ...]
+     * where <and_condition> is: <condition> [AND <condition> ...]
+     *
+     * AND has higher precedence than OR.
+     *
+     * @return the list of AND-groups (each group is a list of conditions that are ANDed together)
+     */
+    private List<List<Condition>> parseConditions() {
+        List<List<Condition>> orGroups = new ArrayList<>();
+
+        // Parse the first AND-group
+        orGroups.add(parseAndGroup());
+
+        // Parse additional AND-groups separated by OR
+        while (check(TokenType.OR)) {
+            advance(); // consume OR
+            orGroups.add(parseAndGroup());
+        }
+
+        return orGroups;
+    }
+
+    /**
+     * Parses a group of conditions separated by AND.
+     * Syntax: <condition> [AND <condition> ...]
+     *
+     * @return the list of conditions that are ANDed together
+     */
+    private List<Condition> parseAndGroup() {
+        List<Condition> conditions = new ArrayList<>();
+
+        // Parse the first condition
+        conditions.add(parseCondition());
+
+        // Parse additional conditions separated by AND
+        while (check(TokenType.AND)) {
+            advance(); // consume AND
+            conditions.add(parseCondition());
+        }
+
+        return conditions;
     }
 
     /**
@@ -226,6 +318,42 @@ public class Parser {
     }
 
     /**
+     * Builds a combined predicate from OR groups using AND/OR logic.
+     * Each group is ANDed together, and groups are ORed together.
+     *
+     * @param orGroups the list of AND-groups to combine
+     * @return a Predicate for filtering records
+     */
+    private Predicate<Record> buildOrPredicate(List<List<Condition>> orGroups) {
+        Predicate<Record> combined = record -> false; // Start with false for OR logic
+
+        for (List<Condition> andGroup : orGroups) {
+            Predicate<Record> andPredicate = buildAndPredicate(andGroup);
+            combined = combined.or(andPredicate); // Combine groups with OR logic
+        }
+
+        return combined;
+    }
+
+    /**
+     * Builds a combined predicate from multiple conditions using AND logic.
+     * All conditions must be true for a record to match.
+     *
+     * @param conditions the list of conditions to combine
+     * @return a Predicate for filtering records
+     */
+    private Predicate<Record> buildAndPredicate(List<Condition> conditions) {
+        Predicate<Record> combined = record -> true; // Start with identity (always true)
+
+        for (Condition condition : conditions) {
+            Predicate<Record> conditionPredicate = buildPredicate(condition);
+            combined = combined.and(conditionPredicate); // Combine with AND logic
+        }
+
+        return combined;
+    }
+
+    /**
      * Builds a predicate from a condition for filtering records.
      *
      * @param condition the condition to build from
@@ -236,6 +364,21 @@ public class Parser {
         return record -> {
             Object fieldValue = record.getField(condition.fieldName);
             if (fieldValue == null) {
+                return false;
+            }
+
+            // For string specific operators
+            if (condition.operator == TokenType.CONTAINS || condition.operator == TokenType.STARTS_WITH) {
+                if (fieldValue instanceof String && condition.value instanceof String) {
+                    String fieldStr = (String) fieldValue;
+                    String valueStr = (String) condition.value;
+
+                    return switch (condition.operator) {
+                        case CONTAINS -> fieldStr.contains(valueStr);
+                        case STARTS_WITH -> fieldStr.startsWith(valueStr);
+                        default -> false;
+                    };
+                }
                 return false;
             }
 

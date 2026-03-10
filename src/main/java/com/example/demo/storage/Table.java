@@ -2,6 +2,7 @@ package com.example.demo.storage;
 
 import com.example.demo.model.Record;
 
+import java.io.Serializable;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -13,12 +14,13 @@ import java.util.stream.Collectors;
  * This class provides atomic operations for inserting, updating, deleting, and querying records.
  * All operations are thread-safe and can be accessed concurrently from multiple threads.
  */
-public class Table {
+public class Table implements Serializable {
+    private static final long serialVersionUID = 1L;
     private final String name;
     private final ConcurrentHashMap<String, Record> records;
     private final AtomicLong recordCount;
     private final Set<String> columns;
-    private final Object columnLock = new Object();
+    private transient Object columnLock = new Object();
 
     /**
      * Creates a new table with the specified name.
@@ -33,6 +35,14 @@ public class Table {
         this.records = new ConcurrentHashMap<>();
         this.recordCount = new AtomicLong(0);
         this.columns = new HashSet<>();
+    }
+
+    /**
+     * Re-initializes transient fields after deserialization.
+     */
+    private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        this.columnLock = new Object();
     }
 
     /**

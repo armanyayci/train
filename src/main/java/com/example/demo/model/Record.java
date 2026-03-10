@@ -1,6 +1,7 @@
 package com.example.demo.model;
 
 
+import java.io.Serializable;
 import java.util.*;
 
 /**
@@ -8,7 +9,8 @@ import java.util.*;
  * Each record has a unique ID and a map of field name to value pairs.
  * This class is immutable - all modification operations return a new Record.
  */
-public final class Record {
+public final class Record implements Serializable {
+    private static final long serialVersionUID = 1L;
     private final String id;
     private final Map<String, Object> fields;
 

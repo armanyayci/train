@@ -18,6 +18,14 @@ public enum TokenType {
     UPDATE("UPDATE"),
     SET("SET"),
     GIVEN("GIVEN"),
+    AND("AND"),
+    OR("OR"),
+    CONTAINS("CONTAINS"),
+    STARTS_WITH("STARTS_WITH"),
+    BACKUP("BACKUP"),
+    RESTORE("RESTORE"),
+    TO("TO"),
+    FROM("FROM"),
 
     // Entity types (can be extended)
     SUPPLIER("SUPPLIER"),
@@ -93,7 +101,8 @@ public enum TokenType {
     public boolean isOperator() {
         return this == GREATER_THAN || this == LESS_THAN ||
                 this == EQUALS || this == GREATER_THAN_OR_EQUAL ||
-                this == LESS_THAN_OR_EQUAL || this == NOT_EQUAL;
+                this == LESS_THAN_OR_EQUAL || this == NOT_EQUAL ||
+                this == CONTAINS || this == STARTS_WITH;
     }
 
     /**
@@ -111,7 +120,8 @@ public enum TokenType {
      * @return true if this is a command keyword
      */
     public boolean isCommand() {
-        return this == SAVE || this == FETCH || this == DELETE || this == UPDATE;
+        return this == SAVE || this == FETCH || this == DELETE || this == UPDATE ||
+                this == BACKUP || this == RESTORE;
     }
 }
 
