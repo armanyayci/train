@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A thread-safe database that manages multiple tables.
@@ -15,6 +16,8 @@ public class Database implements Serializable {
     private static final long serialVersionUID = 1L;
     private final String name;
     private ConcurrentHashMap<String, Table> tables;
+    private final AtomicLong commandsExecuted = new AtomicLong(0);
+    private Long lastBackupTimestamp = null;
 
     /**
      * Creates a new database with the specified name.
@@ -38,7 +41,33 @@ public class Database implements Serializable {
     public void backup(String fileName) throws IOException {
         try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(fileName))) {
             oos.writeObject(this.tables);
+            this.lastBackupTimestamp = System.currentTimeMillis();
         }
+    }
+
+    /**
+     * Increments the total count of commands executed.
+     */
+    public void incrementCommandsExecuted() {
+        commandsExecuted.incrementAndGet();
+    }
+
+    /**
+     * Gets the total count of commands executed.
+     *
+     * @return the command count
+     */
+    public long getCommandsExecuted() {
+        return commandsExecuted.get();
+    }
+
+    /**
+     * Gets the timestamp of the last successful backup.
+     *
+     * @return the last backup timestamp, or null if no backup has been performed
+     */
+    public Long getLastBackupTimestamp() {
+        return lastBackupTimestamp;
     }
 
     /**

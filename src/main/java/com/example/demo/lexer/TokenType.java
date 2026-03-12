@@ -14,8 +14,10 @@ public enum TokenType {
     // Keywords
     SAVE("SAVE"),
     FETCH("FETCH"),
+    COUNT("COUNT"),
     DELETE("DELETE"),
     UPDATE("UPDATE"),
+    STATS("STATS"),
     SET("SET"),
     GIVEN("GIVEN"),
     AND("AND"),
@@ -26,6 +28,10 @@ public enum TokenType {
     RESTORE("RESTORE"),
     TO("TO"),
     FROM("FROM"),
+    BY("BY"),
+    ASC("ASC"),
+    DESC("DESC"),
+    LIMIT("LIMIT"),
 
     // Entity types (can be extended)
     SUPPLIER("SUPPLIER"),
@@ -120,8 +126,8 @@ public enum TokenType {
      * @return true if this is a command keyword
      */
     public boolean isCommand() {
-        return this == SAVE || this == FETCH || this == DELETE || this == UPDATE ||
-                this == BACKUP || this == RESTORE;
+        return this == SAVE || this == FETCH || this == COUNT || this == DELETE || this == UPDATE ||
+                this == BACKUP || this == RESTORE || this == STATS;
     }
 }
 

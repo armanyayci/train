@@ -85,6 +85,12 @@ public class Demo {
         executeCommand(database, fetchNotTop);
         System.out.println();
 
+        // Fetch top 2 suppliers by rating
+        String fetchTopSuppliers = "FETCH SUPPLIERS GIVEN RATING >= 3 ORDER BY RATING DESC LIMIT 2";
+        System.out.println("Command: " + fetchTopSuppliers);
+        executeCommand(database, fetchTopSuppliers);
+        System.out.println();
+
         // Fetch products with price <= 50
         String fetchAffordable = "FETCH PRODUCTS GIVEN PRICE <= 50";
         System.out.println("Command: " + fetchAffordable);
@@ -103,6 +109,12 @@ public class Demo {
         executeCommand(database, fetchExactPrice);
         System.out.println();
 
+        // Fetch products sorted by price (ascending)
+        String fetchProductsSorted = "FETCH PRODUCTS ORDER BY PRICE ASC";
+        System.out.println("Command: " + fetchProductsSorted);
+        executeCommand(database, fetchProductsSorted);
+        System.out.println();
+
         // ===== Multiple AND Conditions =====
         System.out.println("\n=== Multiple AND Conditions ===\n");
 
@@ -118,10 +130,39 @@ public class Demo {
         executeCommand(database, fetchGoodRatedActive);
         System.out.println();
 
+        // Count suppliers with rating >= 4 AND status = "Active"
+        String countGoodRatedActive = "COUNT SUPPLIERS GIVEN RATING >= 4 AND STATUS = \"Active\"";
+        System.out.println("Command: " + countGoodRatedActive);
+        executeCommand(database, countGoodRatedActive);
+        System.out.println();
+
         // Fetch products with price < 50 AND stock > 200
         String fetchAffordableHighStock = "FETCH PRODUCTS GIVEN PRICE < 50 AND STOCK > 200";
         System.out.println("Command: " + fetchAffordableHighStock);
         executeCommand(database, fetchAffordableHighStock);
+        System.out.println();
+
+        // ===== COUNT Commands =====
+        System.out.println("\n=== COUNT Commands ===\n");
+
+        String countSuppliers = "COUNT SUPPLIERS";
+        System.out.println("Command: " + countSuppliers);
+        executeCommand(database, countSuppliers);
+        System.out.println();
+
+        String countActiveSuppliers = "COUNT SUPPLIERS GIVEN STATUS = \"Active\"";
+        System.out.println("Command: " + countActiveSuppliers);
+        executeCommand(database, countActiveSuppliers);
+        System.out.println();
+
+        String countSuppliersByStatus = "COUNT SUPPLIERS BY STATUS";
+        System.out.println("Command: " + countSuppliersByStatus);
+        executeCommand(database, countSuppliersByStatus);
+        System.out.println();
+
+        String countHighRatedByStatus = "COUNT SUPPLIERS GIVEN RATING >= 4 BY STATUS";
+        System.out.println("Command: " + countHighRatedByStatus);
+        executeCommand(database, countHighRatedByStatus);
         System.out.println();
 
         // ===== OR Conditions =====
@@ -201,6 +242,13 @@ public class Demo {
         executeCommand(database, "FETCH SUPPLIERS");
         System.out.println();
 
+        // Show database statistics
+        System.out.println("\n=== Database Statistics ===\n");
+        String statsCommand = "STATS";
+        System.out.println("Command: " + statsCommand);
+        executeCommand(database, statsCommand);
+        System.out.println();
+
         // ===== Show Final Database State =====
         System.out.println("\n=== Final Database State ===");
         System.out.println("Tables: " + database.getTableNames());
@@ -243,6 +291,13 @@ public class Demo {
                     for (Record record : result.getRecords()) {
                         System.out.println("  " + record);
                     }
+                }
+
+                // Print grouped counts if present
+                if (!result.getGroupedCounts().isEmpty()) {
+                    result.getGroupedCounts().forEach((key, count) -> {
+                        System.out.println("  " + key + ": " + count);
+                    });
                 }
             } else {
                 System.out.println("Error: " + result.getMessage());

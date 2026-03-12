@@ -29,6 +29,8 @@ public class Repl {
             Supported Commands:
               SAVE <entity> "name" FIELD value ...   - Insert a record
               FETCH <entities> [GIVEN field op val]  - Query records
+              COUNT <entities> [GIVEN field op val]  - Count records
+              STATS                                  - Show database statistics
               EXIT                                   - Exit the database
             
             Examples:
@@ -148,6 +150,13 @@ public class Repl {
                 for (Record record : result.getRecords()) {
                     printRecord(record);
                 }
+            }
+
+            // Print grouped counts if present
+            if (!result.getGroupedCounts().isEmpty()) {
+                result.getGroupedCounts().forEach((key, count) -> {
+                    System.out.println("  " + key + ": " + count);
+                });
             }
         } else {
             System.out.println("[ERR] " + result.getMessage());

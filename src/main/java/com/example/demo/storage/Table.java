@@ -219,6 +219,20 @@ public class Table implements Serializable {
     }
 
     /**
+     * Counts all records that match the given predicate.
+     *
+     * @param predicate the predicate to match records
+     * @return the count of matching records
+     */
+    public long count(Predicate<Record> predicate) {
+        Objects.requireNonNull(predicate, "Predicate cannot be null");
+
+        return records.values().stream()
+                .filter(predicate)
+                .count();
+    }
+
+    /**
      * Finds all records in the table.
      * Returns a snapshot of the current state of the table.
      *

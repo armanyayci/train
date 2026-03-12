@@ -9,8 +9,10 @@ import com.example.demo.storage.Table;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Parser for the custom database syntax.
@@ -19,10 +21,12 @@ import java.util.function.Predicate;
  * Currently supported commands:
  * - SAVE: SAVE <entity_type> "name" FIELD_NAME value ...
  * - FETCH: FETCH <entity_type_plural> [GIVEN <field> <operator> <value>]
+ * - COUNT: COUNT <entity_type_plural> [GIVEN <field> <operator> <value>]
  *
  * Examples:
  * - SAVE SUPPLIER "TechCorp" RATING 5
  * - FETCH SUPPLIERS GIVEN RATING > 4
+ * - COUNT SUPPLIERS GIVEN RATING > 4
  */
 public class Parser {
     private final Database database;
@@ -61,11 +65,18 @@ public class Parser {
                     firstToken.getType() + " at position " + firstToken.getPosition());
         }
 
+        // Increment total command count
+        database.incrementCommandsExecuted();
+
         switch (firstToken.getType()) {
             case SAVE:
                 return parseSave();
             case FETCH:
                 return parseFetch();
+            case COUNT:
+                return parseCount();
+            case STATS:
+                return parseStats();
             case BACKUP:
                 return parseBackup();
             case RESTORE:
@@ -117,6 +128,36 @@ public class Parser {
         } catch (Exception e) {
             return ParseResult.error("Failed to restore database: " + e.getMessage());
         }
+    }
+
+    /**
+     * Parses a STATS command.
+     * Syntax: STATS
+     *
+     * @return a ParseResult containing database metrics
+     */
+    private ParseResult parseStats() {
+        consume(TokenType.STATS, "Expected STATS keyword");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Database Statistics for ").append(database.getName()).append("\n");
+        sb.append("Total Tables: ").append(database.getTableCount()).append("\n");
+        sb.append("Total Commands Executed: ").append(database.getCommandsExecuted()).append("\n");
+
+        Long lastBackup = database.getLastBackupTimestamp();
+        if (lastBackup != null) {
+            sb.append("Last Successful Backup: ").append(new java.util.Date(lastBackup)).append("\n");
+        } else {
+            sb.append("Last Successful Backup: Never\n");
+        }
+
+        sb.append("Table Record Counts:");
+        for (String tableName : database.getTableNames()) {
+            Table table = database.getTable(tableName);
+            sb.append("\n  ").append(tableName).append(": ").append(table.count()).append(" record(s)");
+        }
+
+        return ParseResult.success(sb.toString());
     }
 
     /**
@@ -180,6 +221,7 @@ public class Parser {
     /**
      * Parses a FETCH command.
      * Syntax: FETCH <entity_type_plural> [GIVEN <conditions>]
+     * [ORDER BY <field> [ASC|DESC]] [LIMIT <n>]
      *
      * Examples:
      * - FETCH SUPPLIERS
@@ -187,6 +229,7 @@ public class Parser {
      * - FETCH PRODUCTS GIVEN PRICE <= 99.99
      * - FETCH SUPPLIERS GIVEN RATING > 4 AND STATUS = "Active"
      * - FETCH SUPPLIERS GIVEN STATUS = "Active" OR STATUS = "Pending"
+     * - FETCH SUPPLIERS GIVEN RATING >= 3 ORDER BY RATING DESC LIMIT 2
      *
      * @return a ParseResult containing the fetched records
      */
@@ -223,7 +266,92 @@ public class Parser {
             results = table.findAll();
         }
 
+        // Check for ORDER BY clause
+        if (check(TokenType.ORDER)) {
+            advance(); // consume ORDER
+            consume(TokenType.BY, "Expected BY keyword after ORDER");
+            Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after ORDER BY");
+            String sortField = fieldToken.getLexeme();
+
+            boolean ascending = true;
+            if (check(TokenType.ASC)) {
+                advance();
+            } else if (check(TokenType.DESC)) {
+                advance();
+                ascending = false;
+            }
+
+            // Sort results
+            sortResults(results, sortField, ascending);
+        }
+
+        // Check for LIMIT clause
+        if (check(TokenType.LIMIT)) {
+            advance(); // consume LIMIT
+            Token limitToken = consume(TokenType.INTEGER, "Expected integer after LIMIT");
+            long limit = (long) limitToken.getLiteral();
+
+            // Limit results
+            if (limit >= 0 && limit < results.size()) {
+                results = new ArrayList<>(results.subList(0, (int) limit));
+            } else if (limit < 0) {
+                return ParseResult.error("LIMIT value must be non-negative");
+            }
+        }
+
         return ParseResult.success("Found " + results.size() + " record(s) in " + tableName, results);
+    }
+
+    /**
+     * Parses a COUNT command.
+     * Syntax: COUNT <entity_type_plural> [GIVEN <conditions>]
+     *
+     * Examples:
+     * - COUNT SUPPLIERS
+     * - COUNT SUPPLIERS GIVEN STATUS = "Active"
+     *
+     * @return a ParseResult containing the count of matching records
+     */
+    private ParseResult parseCount() {
+        consume(TokenType.COUNT, "Expected COUNT keyword");
+
+        Token entityTypeToken = consumeEntityType("Expected entity type after COUNT");
+        String tableName = singularizeTableName(entityTypeToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        List<Record> results;
+        if (check(TokenType.GIVEN)) {
+            advance();
+            List<List<Condition>> orGroups = parseConditions();
+            Predicate<Record> predicate = buildOrPredicate(orGroups);
+            results = table.find(predicate);
+        } else {
+            results = table.findAll();
+        }
+
+        // Check for BY clause
+        if (check(TokenType.BY)) {
+            advance(); // consume BY
+            Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after BY");
+            String groupField = fieldToken.getLexeme();
+
+            Map<Object, Long> groups = results.stream()
+                    .collect(Collectors.groupingBy(
+                            r -> {
+                                Object val = r.getField(groupField);
+                                return val != null ? val : "NULL";
+                            },
+                            Collectors.counting()
+                    ));
+
+            return ParseResult.grouped("Grouped count by " + groupField + " in " + tableName, groups);
+        } else {
+            return ParseResult.success("Counted " + results.size() + " record(s) in " + tableName, results.size());
+        }
     }
 
     /**
@@ -427,6 +555,60 @@ public class Parser {
         double aDouble = a.doubleValue();
         double bDouble = b.doubleValue();
         return Double.compare(aDouble, bDouble);
+    }
+
+    /**
+     * Sorts the results by a specific field.
+     *
+     * @param records the list of records to sort
+     * @param fieldName the field name to sort by
+     * @param ascending true for ascending, false for descending
+     */
+    private void sortResults(List<Record> records, String fieldName, boolean ascending) {
+        records.sort((r1, r2) -> {
+            Object v1 = r1.getField(fieldName);
+            Object v2 = r2.getField(fieldName);
+
+            int comparison = compareValues(v1, v2);
+            return ascending ? comparison : -comparison;
+        });
+    }
+
+    /**
+     * Compares two values for sorting.
+     *
+     * @param v1 the first value
+     * @param v2 the second value
+     * @return the comparison result
+     */
+    @SuppressWarnings("unchecked")
+    private int compareValues(Object v1, Object v2) {
+        if (v1 == null && v2 == null) return 0;
+        if (v1 == null) return -1;
+        if (v2 == null) return 1;
+
+        if (v1 instanceof Number && v2 instanceof Number) {
+            return compareNumbers((Number) v1, (Number) v2);
+        }
+
+        if (v1 instanceof Comparable && v2 instanceof Comparable) {
+            try {
+                if (v1.getClass().equals(v2.getClass())) {
+                    return ((Comparable<Object>) v1).compareTo(v2);
+                } else {
+                    // Try to compare as numbers if they are different numeric types
+                    if (v1 instanceof Number && v2 instanceof Number) {
+                        return compareNumbers((Number) v1, (Number) v2);
+                    }
+                    // Fallback to string comparison for different types
+                    return v1.toString().compareTo(v2.toString());
+                }
+            } catch (ClassCastException e) {
+                return v1.toString().compareTo(v2.toString());
+            }
+        }
+
+        return v1.toString().compareTo(v2.toString());
     }
 
     /**

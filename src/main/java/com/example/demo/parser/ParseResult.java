@@ -5,6 +5,7 @@ import com.example.demo.model.Record;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -16,16 +17,18 @@ public final class ParseResult {
     private final String message;
     private final Record record;
     private final List<Record> records;
+    private final Map<Object, Long> groupedCounts;
     private final int affectedCount;
 
     /**
      * Private constructor - use factory methods.
      */
-    private ParseResult(boolean success, String message, Record record, List<Record> records, int affectedCount) {
+    private ParseResult(boolean success, String message, Record record, List<Record> records, Map<Object, Long> groupedCounts, int affectedCount) {
         this.success = success;
         this.message = Objects.requireNonNull(message, "Message cannot be null");
         this.record = record;
         this.records = records != null ? records : Collections.emptyList();
+        this.groupedCounts = groupedCounts != null ? groupedCounts : Collections.emptyMap();
         this.affectedCount = affectedCount;
     }
 
@@ -36,7 +39,7 @@ public final class ParseResult {
      * @return a successful ParseResult
      */
     public static ParseResult success(String message) {
-        return new ParseResult(true, message, null, null, 0);
+        return new ParseResult(true, message, null, null, null, 0);
     }
 
     /**
@@ -47,7 +50,7 @@ public final class ParseResult {
      * @return a successful ParseResult
      */
     public static ParseResult success(String message, Record record) {
-        return new ParseResult(true, message, record, null, 1);
+        return new ParseResult(true, message, record, null, null, 1);
     }
 
     /**
@@ -58,7 +61,18 @@ public final class ParseResult {
      * @return a successful ParseResult
      */
     public static ParseResult success(String message, List<Record> records) {
-        return new ParseResult(true, message, null, records, records.size());
+        return new ParseResult(true, message, null, records, null, records.size());
+    }
+
+    /**
+     * Creates a successful result with grouped counts.
+     *
+     * @param message the success message
+     * @param groupedCounts the map of grouped counts
+     * @return a successful ParseResult
+     */
+    public static ParseResult grouped(String message, Map<Object, Long> groupedCounts) {
+        return new ParseResult(true, message, null, null, groupedCounts, 0);
     }
 
     /**
@@ -69,7 +83,7 @@ public final class ParseResult {
      * @return a successful ParseResult
      */
     public static ParseResult success(String message, int affectedCount) {
-        return new ParseResult(true, message, null, null, affectedCount);
+        return new ParseResult(true, message, null, null, null, affectedCount);
     }
 
     /**
@@ -79,7 +93,7 @@ public final class ParseResult {
      * @return an error ParseResult
      */
     public static ParseResult error(String message) {
-        return new ParseResult(false, message, null, null, 0);
+        return new ParseResult(false, message, null, null, null, 0);
     }
 
     /**
@@ -125,6 +139,15 @@ public final class ParseResult {
      */
     public List<Record> getRecords() {
         return records;
+    }
+
+    /**
+     * Gets the map of grouped counts.
+     *
+     * @return an unmodifiable map of grouped counts
+     */
+    public Map<Object, Long> getGroupedCounts() {
+        return Collections.unmodifiableMap(groupedCounts);
     }
 
     /**
