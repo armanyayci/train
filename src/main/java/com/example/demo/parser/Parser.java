@@ -22,11 +22,20 @@ import java.util.stream.Collectors;
  * - SAVE: SAVE <entity_type> "name" FIELD_NAME value ...
  * - FETCH: FETCH <entity_type_plural> [GIVEN <field> <operator> <value>]
  * - COUNT: COUNT <entity_type_plural> [GIVEN <field> <operator> <value>]
+ * - UPDATE: UPDATE <entity_type_plural> [GIVEN <conditions>] SET <field> = <value> [, ...]
+ * - DELETE: DELETE <entity_type_plural> [GIVEN <conditions>]
+ * - CONSTRAINT: CONSTRAINT <entity_type> <conditions>
+ * - HISTORY: HISTORY [<count>] | HISTORY <entity_type_plural> <count>
  *
  * Examples:
  * - SAVE SUPPLIER "TechCorp" RATING 5
  * - FETCH SUPPLIERS GIVEN RATING > 4
  * - COUNT SUPPLIERS GIVEN RATING > 4
+ * - UPDATE SUPPLIERS GIVEN STATUS = "Pending" SET STATUS = "Active"
+ * - DELETE SUPPLIERS GIVEN RATING < 3
+ * - CONSTRAINT SUPPLIER RATING >= 3 AND STATUS = "Active"
+ * - HISTORY 10
+ * - HISTORY SUPPLIERS 5
  */
 public class Parser {
     private final Database database;
@@ -61,12 +70,16 @@ public class Parser {
         }
 
         if (!firstToken.getType().isCommand()) {
-            return ParseResult.error("Expected a command (SAVE, FETCH, DELETE, UPDATE) but got: " +
+            return ParseResult.error("Expected a command (SAVE, FETCH, DELETE, UPDATE, CONSTRAINT, MIN, MAX, HISTORY) but got: " +
                     firstToken.getType() + " at position " + firstToken.getPosition());
         }
 
         // Increment total command count
         database.incrementCommandsExecuted();
+
+        if (firstToken.getType() != TokenType.HISTORY) {
+            database.recordCommand(buildOriginalCommand());
+        }
 
         switch (firstToken.getType()) {
             case SAVE:
@@ -82,9 +95,17 @@ public class Parser {
             case RESTORE:
                 return parseRestore();
             case DELETE:
-                return ParseResult.error("DELETE command not yet implemented");
+                return parseDelete();
             case UPDATE:
-                return ParseResult.error("UPDATE command not yet implemented");
+                return parseUpdate();
+            case CONSTRAINT:
+                return parseConstraint();
+            case MIN:
+                return parseAggregate(TokenType.MIN);
+            case MAX:
+                return parseAggregate(TokenType.MAX);
+            case HISTORY:
+                return parseHistory();
             default:
                 return ParseResult.error("Unknown command: " + firstToken.getType());
         }
@@ -209,7 +230,12 @@ public class Parser {
 
         // Get or create the table and insert the record
         Table table = database.getOrCreateTable(tableName);
-        Record previous = table.insert(record);
+        Record previous;
+        try {
+            previous = table.insert(record);
+        } catch (IllegalArgumentException e) {
+            return ParseResult.error(e.getMessage());
+        }
 
         if (previous != null) {
             return ParseResult.success("Updated existing record in " + tableName + ": " + record.getId(), record);
@@ -355,6 +381,277 @@ public class Parser {
     }
 
     /**
+     * Parses a CONSTRAINT command.
+     * Syntax: CONSTRAINT <entity_type> <conditions>
+     *
+     * Example:
+     * - CONSTRAINT SUPPLIER RATING >= 3 AND STATUS = "Active"
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseConstraint() {
+        consume(TokenType.CONSTRAINT, "Expected CONSTRAINT keyword");
+
+        Token entityTypeToken = consumeEntityType("Expected entity type after CONSTRAINT");
+        String tableName = entityTypeToken.getLexeme();
+
+        if (!check(TokenType.IDENTIFIER)) {
+            return ParseResult.error("Expected constraint conditions after entity type");
+        }
+
+        int conditionStart = current;
+        List<List<Condition>> orGroups = parseConditions();
+        Predicate<Record> predicate = buildOrPredicate(orGroups);
+        String description = buildConstraintDescription(entityTypeToken.getLexeme(), conditionStart, current);
+
+        Table table = database.getOrCreateTable(tableName);
+
+        List<Record> existingRecords = table.findAll();
+        for (Record record : existingRecords) {
+            if (!predicate.test(record)) {
+                return ParseResult.error("Constraint would reject existing record " + record.getId() + " in " + tableName);
+            }
+        }
+
+        table.addConstraint(description, predicate);
+
+        return ParseResult.success("Constraint registered on " + tableName + ": " + description);
+    }
+
+    /**
+     * Parses a DELETE command.
+     * Syntax: DELETE <entity_type_plural> [GIVEN <conditions>]
+     *
+     * Example:
+     * - DELETE SUPPLIERS GIVEN RATING < 3
+     *
+     * @return a ParseResult containing the number of deleted records
+     */
+    private ParseResult parseDelete() {
+        consume(TokenType.DELETE, "Expected DELETE keyword");
+
+        Token entityTypeToken = consumeEntityType("Expected entity type after DELETE");
+        String tableName = singularizeTableName(entityTypeToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        Predicate<Record> predicate = record -> true;
+        if (check(TokenType.GIVEN)) {
+            advance();
+            List<List<Condition>> orGroups = parseConditions();
+            predicate = buildOrPredicate(orGroups);
+        }
+
+        int deletedCount = table.deleteIf(predicate);
+        return ParseResult.success("Deleted " + deletedCount + " record(s) from " + tableName, deletedCount);
+    }
+
+    /**
+     * Parses an UPDATE command.
+     * Syntax: UPDATE <entity_type_plural> [GIVEN <conditions>] SET <field> = <value> [, ...]
+     *
+     * Example:
+     * - UPDATE SUPPLIERS GIVEN STATUS = "Pending" SET STATUS = "Active"
+     *
+     * @return a ParseResult containing the number of updated records
+     */
+    private ParseResult parseUpdate() {
+        consume(TokenType.UPDATE, "Expected UPDATE keyword");
+
+        Token entityTypeToken = consumeEntityType("Expected entity type after UPDATE");
+        String tableName = singularizeTableName(entityTypeToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        Predicate<Record> predicate = record -> true;
+        if (check(TokenType.GIVEN)) {
+            advance();
+            List<List<Condition>> orGroups = parseConditions();
+            predicate = buildOrPredicate(orGroups);
+        }
+
+        consume(TokenType.SET, "Expected SET keyword after UPDATE conditions");
+
+        Map<String, Object> updates = new java.util.LinkedHashMap<>();
+        boolean expectMore = true;
+        while (expectMore && !isAtEnd()) {
+            Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after SET");
+            consume(TokenType.EQUALS, "Expected '=' after field name");
+            Token valueToken = consumeValue("Expected value after '='");
+            updates.put(fieldToken.getLexeme(), valueToken.getLiteral());
+
+            if (check(TokenType.COMMA)) {
+                advance();
+            } else {
+                expectMore = false;
+            }
+        }
+
+        if (updates.isEmpty()) {
+            return ParseResult.error("UPDATE requires at least one field assignment");
+        }
+
+        int updatedCount;
+        try {
+            updatedCount = table.updateIf(predicate, updates);
+        } catch (IllegalArgumentException e) {
+            return ParseResult.error(e.getMessage());
+        }
+
+        return ParseResult.success("Updated " + updatedCount + " record(s) in " + tableName, updatedCount);
+    }
+
+    /**
+     * Parses a MIN or MAX aggregate command.
+     * Syntax: MIN|MAX <entity_type_plural> [GIVEN <conditions>] FIELD <field_name>
+     *
+     * @param type the aggregate type (MIN or MAX)
+     * @return a ParseResult containing the result of the aggregate operation
+     */
+    private ParseResult parseAggregate(TokenType type) {
+        consume(type, "Expected " + type + " keyword");
+
+        Token entityTypeToken = consumeEntityType("Expected entity type after " + type);
+        String tableName = singularizeTableName(entityTypeToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        Predicate<Record> predicate = record -> true;
+        if (check(TokenType.GIVEN)) {
+            advance();
+            List<List<Condition>> orGroups = parseConditions();
+            predicate = buildOrPredicate(orGroups);
+        }
+
+        consume(TokenType.FIELD, "Expected FIELD keyword after " + type + " conditions");
+        Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after FIELD keyword");
+        String fieldName = fieldToken.getLexeme();
+
+        List<Record> results = table.find(predicate);
+        if (results.isEmpty()) {
+            return ParseResult.success("No records found in " + tableName + " for " + type + " calculation", (Double) null);
+        }
+
+        try {
+            double aggregateValue = type == TokenType.MIN ? Double.MAX_VALUE : -Double.MAX_VALUE;
+            boolean foundNumeric = false;
+
+            for (Record record : results) {
+                Object val = record.getField(fieldName);
+                if (val instanceof Number) {
+                    double num = ((Number) val).doubleValue();
+                    if (type == TokenType.MIN) {
+                        aggregateValue = Math.min(aggregateValue, num);
+                    } else {
+                        aggregateValue = Math.max(aggregateValue, num);
+                    }
+                    foundNumeric = true;
+                } else if (val != null) {
+                    return ParseResult.error(type + " calculation failed: Field '" + fieldName + "' contains non-numeric value: " + val);
+                }
+            }
+
+            if (!foundNumeric) {
+                return ParseResult.error(type + " calculation failed: No numeric values found in field '" + fieldName + "'");
+            }
+
+            return ParseResult.success(type + " " + fieldName + " in " + tableName + " is " + aggregateValue, aggregateValue);
+        } catch (Exception e) {
+            return ParseResult.error("Failed to calculate " + type + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a HISTORY command.
+     * Syntax:
+     * - HISTORY
+     * - HISTORY <count>
+     * - HISTORY <entity_type_plural> <count>
+     *
+     * @return a ParseResult containing recent command history
+     */
+    private ParseResult parseHistory() {
+        consume(TokenType.HISTORY, "Expected HISTORY keyword");
+
+        int count = 10;
+        String entityType = null;
+
+        if (check(TokenType.INTEGER)) {
+            Token countToken = consume(TokenType.INTEGER, "Expected count after HISTORY");
+            count = Math.toIntExact((long) countToken.getLiteral());
+        } else if (check(TokenType.IDENTIFIER) || isEntityTypeToken(peek().getType())) {
+            Token entityToken = advance();
+            entityType = entityToken.getLexeme();
+
+            if (check(TokenType.INTEGER)) {
+                Token countToken = consume(TokenType.INTEGER, "Expected count after entity type");
+                count = Math.toIntExact((long) countToken.getLiteral());
+            } else {
+                return ParseResult.error("Expected count after entity type in HISTORY command");
+            }
+        }
+
+        if (count < 0) {
+            return ParseResult.error("HISTORY count must be non-negative");
+        }
+
+        List<Database.CommandHistoryEntry> entries = database.getCommandHistory(entityType, count);
+        List<Record> results = new ArrayList<>();
+        for (Database.CommandHistoryEntry entry : entries) {
+            Record record = Record.builder()
+                    .field("command", entry.getCommand())
+                    .field("entity", entry.getEntityType())
+                    .build();
+            results.add(record);
+        }
+
+        return ParseResult.success("Showing " + results.size() + " history entr" + (results.size() == 1 ? "y" : "ies"), results);
+    }
+
+    private boolean isEntityTypeToken(TokenType type) {
+        switch (type) {
+            case SUPPLIER:
+            case SUPPLIERS:
+            case PRODUCT:
+            case PRODUCTS:
+            case CUSTOMER:
+            case CUSTOMERS:
+            case ORDER:
+            case ORDERS:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private String buildOriginalCommand() {
+        StringBuilder sb = new StringBuilder();
+        for (Token token : tokens) {
+            if (token.getType() == TokenType.EOF) {
+                break;
+            }
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            if (token.getType() == TokenType.STRING) {
+                sb.append('"').append(token.getLiteral()).append('"');
+            } else {
+                sb.append(token.getLexeme());
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
      * Parses conditions with AND/OR support.
      * Syntax: <and_condition> [OR <and_condition> ...]
      * where <and_condition> is: <condition> [AND <condition> ...]
@@ -461,6 +758,19 @@ public class Parser {
         }
 
         return combined;
+    }
+
+    private String buildConstraintDescription(String entityType, int startIndex, int endIndex) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CONSTRAINT ").append(entityType);
+        for (int i = startIndex; i < endIndex; i++) {
+            Token token = tokens.get(i);
+            if (token.getType() == TokenType.EOF) {
+                break;
+            }
+            sb.append(' ').append(token.getLexeme());
+        }
+        return sb.toString();
     }
 
     /**

@@ -5,6 +5,7 @@ import com.example.demo.model.Record;
 import java.io.Serializable;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -20,6 +21,7 @@ public class Table implements Serializable {
     private final ConcurrentHashMap<String, Record> records;
     private final AtomicLong recordCount;
     private final Set<String> columns;
+    private transient List<Constraint> constraints;
     private transient Object columnLock = new Object();
 
     /**
@@ -35,6 +37,7 @@ public class Table implements Serializable {
         this.records = new ConcurrentHashMap<>();
         this.recordCount = new AtomicLong(0);
         this.columns = new HashSet<>();
+        this.constraints = Collections.synchronizedList(new ArrayList<>());
     }
 
     /**
@@ -43,6 +46,7 @@ public class Table implements Serializable {
     private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
         in.defaultReadObject();
         this.columnLock = new Object();
+        this.constraints = Collections.synchronizedList(new ArrayList<>());
     }
 
     /**
@@ -55,6 +59,31 @@ public class Table implements Serializable {
     }
 
     /**
+     * Registers a new constraint for this table.
+     *
+     * @param description the human-readable constraint description
+     * @param predicate the predicate that must hold for records
+     */
+    public void addConstraint(String description, Predicate<Record> predicate) {
+        Objects.requireNonNull(description, "Constraint description cannot be null");
+        Objects.requireNonNull(predicate, "Constraint predicate cannot be null");
+        constraints.add(new Constraint(description, predicate));
+    }
+
+    /**
+     * Returns the list of constraint descriptions for this table.
+     *
+     * @return the list of constraint descriptions
+     */
+    public List<String> getConstraintDescriptions() {
+        synchronized (constraints) {
+            return constraints.stream()
+                    .map(constraint -> constraint.description)
+                    .collect(Collectors.toList());
+        }
+    }
+
+    /**
      * Inserts a new record into the table.
      * If a record with the same ID already exists, it will be replaced.
      *
@@ -63,6 +92,8 @@ public class Table implements Serializable {
      */
     public Record insert(Record record) {
         Objects.requireNonNull(record, "Record cannot be null");
+
+        validateConstraints(record);
 
         // Update columns schema
         synchronized (columnLock) {
@@ -84,6 +115,8 @@ public class Table implements Serializable {
      */
     public boolean insertIfAbsent(Record record) {
         Objects.requireNonNull(record, "Record cannot be null");
+
+        validateConstraints(record);
 
         // Update columns schema
         synchronized (columnLock) {
@@ -111,6 +144,8 @@ public class Table implements Serializable {
             return false;
         }
 
+        validateConstraints(record);
+
         // Update columns schema
         synchronized (columnLock) {
             columns.addAll(record.getFields().keySet());
@@ -133,6 +168,8 @@ public class Table implements Serializable {
         Objects.requireNonNull(id, "ID cannot be null");
         Objects.requireNonNull(newValue, "New value cannot be null");
 
+        validateConstraints(newValue);
+
         boolean replaced = records.replace(id, expected, newValue);
         if (replaced) {
             synchronized (columnLock) {
@@ -140,6 +177,52 @@ public class Table implements Serializable {
             }
         }
         return replaced;
+    }
+
+    /**
+     * Updates all records that match the given predicate using provided field updates.
+     *
+     * @param predicate the predicate to match records for update
+     * @param updatedFields the fields to update on matched records
+     * @return the number of records updated
+     */
+    public int updateIf(Predicate<Record> predicate, Map<String, Object> updatedFields) {
+        Objects.requireNonNull(predicate, "Predicate cannot be null");
+        Objects.requireNonNull(updatedFields, "Updated fields cannot be null");
+
+        Map<String, Record> targets = new LinkedHashMap<>();
+        records.forEach((id, record) -> {
+            if (predicate.test(record)) {
+                targets.put(id, record);
+            }
+        });
+
+        if (targets.isEmpty()) {
+            return 0;
+        }
+
+        Map<String, Record> replacements = new LinkedHashMap<>();
+        for (Map.Entry<String, Record> entry : targets.entrySet()) {
+            Record updatedRecord = entry.getValue().withFields(updatedFields);
+            validateConstraints(updatedRecord);
+            replacements.put(entry.getKey(), updatedRecord);
+        }
+
+        AtomicInteger updatedCount = new AtomicInteger(0);
+        replacements.forEach((id, updatedRecord) -> {
+            Record original = targets.get(id);
+            if (records.replace(id, original, updatedRecord)) {
+                updatedCount.incrementAndGet();
+            }
+        });
+
+        if (updatedCount.get() > 0) {
+            synchronized (columnLock) {
+                columns.addAll(updatedFields.keySet());
+            }
+        }
+
+        return updatedCount.get();
     }
 
     /**
@@ -358,10 +441,59 @@ public class Table implements Serializable {
         return new HashSet<>(records.keySet());
     }
 
+    /**
+     * Validates the record against all registered constraints.
+     *
+     * @param record the record to validate
+     */
+    private void validateConstraints(Record record) {
+        String violation = getConstraintViolation(record);
+        if (violation != null) {
+            throw new IllegalArgumentException("Constraint violation on " + name + ": " + violation);
+        }
+    }
+
+    /**
+     * Checks constraints without throwing, returning the first violation message.
+     *
+     * @param record the record to validate
+     * @return violation description or null if all constraints pass
+     */
+    private String getConstraintViolation(Record record) {
+        synchronized (constraints) {
+            for (Constraint constraint : constraints) {
+                if (!constraint.predicate.test(record)) {
+                    return constraint.description;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks whether a record satisfies all constraints.
+     *
+     * @param record the record to validate
+     * @return true if all constraints pass
+     */
+    private boolean constraintsSatisfied(Record record) {
+        return getConstraintViolation(record) == null;
+    }
+
     @Override
     public String toString() {
         return "Table{name='" + name + "', recordCount=" + recordCount.get() +
                 ", columns=" + getColumns() + '}';
+    }
+
+    private static final class Constraint {
+        private final String description;
+        private final Predicate<Record> predicate;
+
+        private Constraint(String description, Predicate<Record> predicate) {
+            this.description = description;
+            this.predicate = predicate;
+        }
     }
 }
 

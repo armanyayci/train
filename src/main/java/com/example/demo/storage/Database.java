@@ -17,6 +17,7 @@ public class Database implements Serializable {
     private final String name;
     private ConcurrentHashMap<String, Table> tables;
     private final AtomicLong commandsExecuted = new AtomicLong(0);
+    private final java.util.Deque<CommandHistoryEntry> commandHistory = new java.util.ArrayDeque<>();
     private Long lastBackupTimestamp = null;
 
     /**
@@ -68,6 +69,54 @@ public class Database implements Serializable {
      */
     public Long getLastBackupTimestamp() {
         return lastBackupTimestamp;
+    }
+
+    /**
+     * Records a command into history for debugging and support.
+     *
+     * @param command the raw command string
+     */
+    public void recordCommand(String command) {
+        if (command == null || command.trim().isEmpty()) {
+            return;
+        }
+        String trimmed = command.trim();
+        String upper = trimmed.toUpperCase();
+        String entityType = parseEntityTypeFromCommand(upper, trimmed);
+
+        synchronized (commandHistory) {
+            commandHistory.addFirst(new CommandHistoryEntry(trimmed, entityType));
+            while (commandHistory.size() > 200) {
+                commandHistory.removeLast();
+            }
+        }
+    }
+
+    /**
+     * Returns the recent command history, optionally filtered by entity type.
+     *
+     * @param entityType the entity type to filter on (case-insensitive), or null for all
+     * @param count the maximum number of entries to return
+     * @return the list of history entries, most recent first
+     */
+    public java.util.List<CommandHistoryEntry> getCommandHistory(String entityType, int count) {
+        int limit = Math.max(0, count);
+        String normalized = entityType != null ? entityType.trim().toUpperCase() : null;
+        java.util.List<CommandHistoryEntry> results = new java.util.ArrayList<>();
+
+        synchronized (commandHistory) {
+            for (CommandHistoryEntry entry : commandHistory) {
+                if (results.size() >= limit) {
+                    break;
+                }
+                if (normalized == null || normalized.isEmpty()) {
+                    results.add(entry);
+                } else if (entry.entityType != null && entry.entityType.equalsIgnoreCase(normalized)) {
+                    results.add(entry);
+                }
+            }
+        }
+        return results;
     }
 
     /**
@@ -190,6 +239,47 @@ public class Database implements Serializable {
      */
     public void clear() {
         tables.clear();
+    }
+
+    private String parseEntityTypeFromCommand(String upperCommand, String originalCommand) {
+        String trimmedUpper = upperCommand.trim();
+        if (trimmedUpper.isEmpty()) {
+            return null;
+        }
+        String[] tokens = trimmedUpper.split("\\s+");
+        if (tokens.length < 2) {
+            return null;
+        }
+
+        String command = tokens[0];
+        if (command.equals("HISTORY") || command.equals("STATS") || command.equals("BACKUP") || command.equals("RESTORE")) {
+            return null;
+        }
+
+        String entityToken = tokens[1];
+        if (entityToken.equals("TO") || entityToken.equals("FROM")) {
+            return null;
+        }
+
+        return entityToken;
+    }
+
+    public static final class CommandHistoryEntry {
+        private final String command;
+        private final String entityType;
+
+        private CommandHistoryEntry(String command, String entityType) {
+            this.command = command;
+            this.entityType = entityType;
+        }
+
+        public String getCommand() {
+            return command;
+        }
+
+        public String getEntityType() {
+            return entityType;
+        }
     }
 
     @Override

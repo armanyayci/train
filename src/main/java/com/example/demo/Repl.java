@@ -30,11 +30,18 @@ public class Repl {
               SAVE <entity> "name" FIELD value ...   - Insert a record
               FETCH <entities> [GIVEN field op val]  - Query records
               COUNT <entities> [GIVEN field op val]  - Count records
+              CONSTRAINT <entity> <conditions>       - Register constraints
+              MIN <entities> [GIVEN field op val] FIELD <field> - Find minimum value
+              MAX <entities> [GIVEN field op val] FIELD <field> - Find maximum value
+              HISTORY [count] | HISTORY <entities> <count>      - Show command history
               STATS                                  - Show database statistics
               EXIT                                   - Exit the database
             
             Examples:
               SAVE SUPPLIER "Acme Corp" RATING 5
+              CONSTRAINT SUPPLIER RATING >= 3 AND STATUS = "Active"
+              MIN SUPPLIERS FIELD RATING
+              HISTORY 10
               FETCH SUPPLIERS GIVEN RATING > 4
               FETCH SUPPLIERS
             

@@ -27,7 +27,7 @@ public class Demo {
         System.out.println("=== SAVE Commands ===\n");
 
         // Save multiple suppliers with different ratings
-        String command1 = "SAVE SUPPLIER \"TechCorp\" RATING 5";
+        String command1 = "SAVE SUPPLIER \"TechCorp\" RATING 5 STATUS \"Active\"";
         System.out.println("Command: " + command1);
         executeCommand(database, command1);
         System.out.println();
@@ -45,6 +45,21 @@ public class Demo {
         String command4 = "SAVE SUPPLIER \"Premium Goods\" RATING 5 STATUS \"Active\"";
         System.out.println("Command: " + command4);
         executeCommand(database, command4);
+        System.out.println();
+
+        String constraintSupplierActive = "CONSTRAINT SUPPLIER STATUS = \"Active\"";
+        System.out.println("Command: " + constraintSupplierActive);
+        executeCommand(database, constraintSupplierActive);
+        System.out.println();
+
+        String constraintSupplierRating = "CONSTRAINT SUPPLIER RATING >= 3";
+        System.out.println("Command: " + constraintSupplierRating);
+        executeCommand(database, constraintSupplierRating);
+        System.out.println();
+
+        String command4b = "SAVE SUPPLIER \"Dormant Services\" RATING 2 STATUS \"Pending\"";
+        System.out.println("Command: " + command4b);
+        executeCommand(database, command4b);
         System.out.println();
 
         // Save some products
@@ -216,6 +231,34 @@ public class Demo {
         executeCommand(database, fetchPremiumRated);
         System.out.println();
 
+        // ===== UPDATE and DELETE Commands =====
+        System.out.println("\n=== UPDATE and DELETE Commands ===\n");
+
+        String updatePendingSuppliers = "UPDATE SUPPLIERS GIVEN STATUS = \"Pending\" SET STATUS = \"Active\"";
+        System.out.println("Command: " + updatePendingSuppliers);
+        executeCommand(database, updatePendingSuppliers);
+        System.out.println();
+
+        String updateActiveConstraintViolation = "UPDATE SUPPLIERS GIVEN STATUS = \"Active\" SET STATUS = \"Pending\"";
+        System.out.println("Command: " + updateActiveConstraintViolation);
+        executeCommand(database, updateActiveConstraintViolation);
+        System.out.println();
+
+        String updateMultiFieldSuppliers = "UPDATE SUPPLIERS GIVEN RATING >= 4 SET TIER = \"Gold\", SEGMENT = \"Priority\"";
+        System.out.println("Command: " + updateMultiFieldSuppliers);
+        executeCommand(database, updateMultiFieldSuppliers);
+        System.out.println();
+
+        String deleteLowRated = "DELETE SUPPLIERS GIVEN RATING < 3";
+        System.out.println("Command: " + deleteLowRated);
+        executeCommand(database, deleteLowRated);
+        System.out.println();
+
+        String fetchAfterUpdates = "FETCH SUPPLIERS ORDER BY RATING DESC";
+        System.out.println("Command: " + fetchAfterUpdates);
+        executeCommand(database, fetchAfterUpdates);
+        System.out.println();
+
         // ===== BACKUP and RESTORE Commands =====
         System.out.println("\n=== BACKUP and RESTORE Commands ===\n");
 
@@ -247,6 +290,53 @@ public class Demo {
         String statsCommand = "STATS";
         System.out.println("Command: " + statsCommand);
         executeCommand(database, statsCommand);
+        System.out.println();
+
+        // ===== MIN and MAX Aggregate Commands =====
+        System.out.println("\n=== MIN and MAX Aggregate Commands ===\n");
+
+        String minRating = "MIN SUPPLIERS FIELD RATING";
+        System.out.println("Command: " + minRating);
+        executeCommand(database, minRating);
+        System.out.println();
+
+        String maxRatingActive = "MAX SUPPLIERS GIVEN STATUS = \"Active\" FIELD RATING";
+        System.out.println("Command: " + maxRatingActive);
+        executeCommand(database, maxRatingActive);
+        System.out.println();
+
+        String minPriceProducts = "MIN PRODUCTS FIELD PRICE";
+        System.out.println("Command: " + minPriceProducts);
+        executeCommand(database, minPriceProducts);
+        System.out.println();
+
+        String maxPriceAffordable = "MAX PRODUCTS GIVEN PRICE < 50 FIELD PRICE";
+        System.out.println("Command: " + maxPriceAffordable);
+        executeCommand(database, maxPriceAffordable);
+        System.out.println();
+
+        // Error case: non-numeric field
+        String minNameError = "MIN SUPPLIERS FIELD name";
+        System.out.println("Command: " + minNameError);
+        executeCommand(database, minNameError);
+        System.out.println();
+
+        // ===== HISTORY Commands =====
+        System.out.println("\n=== HISTORY Commands ===\n");
+
+        String historyDefault = "HISTORY";
+        System.out.println("Command: " + historyDefault);
+        executeCommand(database, historyDefault);
+        System.out.println();
+
+        String historyCount = "HISTORY 5";
+        System.out.println("Command: " + historyCount);
+        executeCommand(database, historyCount);
+        System.out.println();
+
+        String historySuppliers = "HISTORY SUPPLIERS 5";
+        System.out.println("Command: " + historySuppliers);
+        executeCommand(database, historySuppliers);
         System.out.println();
 
         // ===== Show Final Database State =====

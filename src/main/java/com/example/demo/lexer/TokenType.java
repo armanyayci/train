@@ -9,6 +9,10 @@ package com.example.demo.lexer;
  * - FETCH <entity_type> [GIVEN condition]
  * - DELETE <entity_type> [GIVEN condition]
  * - UPDATE <entity_type> SET field=value GIVEN condition
+ * - CONSTRAINT <entity_type> <condition>
+ * - MIN <entity_type> [GIVEN condition] FIELD <field_name>
+ * - MAX <entity_type> [GIVEN condition] FIELD <field_name>
+ * - HISTORY [<entity_type_plural> <count>] | [<count>]
  */
 public enum TokenType {
     // Keywords
@@ -18,6 +22,11 @@ public enum TokenType {
     DELETE("DELETE"),
     UPDATE("UPDATE"),
     STATS("STATS"),
+    CONSTRAINT("CONSTRAINT"),
+    MIN("MIN"),
+    MAX("MAX"),
+    HISTORY("HISTORY"),
+    FIELD("FIELD"),
     SET("SET"),
     GIVEN("GIVEN"),
     AND("AND"),
@@ -127,7 +136,8 @@ public enum TokenType {
      */
     public boolean isCommand() {
         return this == SAVE || this == FETCH || this == COUNT || this == DELETE || this == UPDATE ||
-                this == BACKUP || this == RESTORE || this == STATS;
+                this == BACKUP || this == RESTORE || this == STATS || this == CONSTRAINT ||
+                this == MIN || this == MAX || this == HISTORY;
     }
 }
 
