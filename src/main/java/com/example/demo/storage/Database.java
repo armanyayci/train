@@ -20,7 +20,7 @@ public class Database implements Serializable {
     private final java.util.Deque<CommandHistoryEntry> commandHistory = new java.util.ArrayDeque<>();
     private Long lastBackupTimestamp = null;
     private final Transaction transaction = new Transaction();
-    private final java.util.Map<String, String> namedQueries = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, NamedQuery> namedQueries = new ConcurrentHashMap<>();
     private final AutoBackupScheduler autoBackupScheduler = new AutoBackupScheduler(this);
 
     /**
@@ -385,7 +385,7 @@ public class Database implements Serializable {
         if (trimmedQuery.isEmpty()) {
             throw new IllegalArgumentException("Query string cannot be empty");
         }
-        namedQueries.put(trimmedName.toUpperCase(), trimmedQuery);
+        namedQueries.put(trimmedName.toUpperCase(), new NamedQuery(trimmedQuery));
     }
 
     /**
@@ -411,6 +411,20 @@ public class Database implements Serializable {
         if (name == null) {
             return null;
         }
+        NamedQuery query = namedQueries.get(name.trim().toUpperCase());
+        return query != null ? query.getQueryString() : null;
+    }
+
+    /**
+     * Retrieves a named query object by name.
+     *
+     * @param name the query name
+     * @return the NamedQuery object or null if not found
+     */
+    public NamedQuery getNamedQuery(String name) {
+        if (name == null) {
+            return null;
+        }
         return namedQueries.get(name.trim().toUpperCase());
     }
 
@@ -432,8 +446,21 @@ public class Database implements Serializable {
      *
      * @return an unmodifiable map of query names to query strings
      */
-    public java.util.Map<String, String> getNamedQueries() {
-        return java.util.Collections.unmodifiableMap(namedQueries);
+    public Map<String, String> getNamedQueries() {
+        Map<String, String> result = new java.util.HashMap<>();
+        for (Map.Entry<String, NamedQuery> entry : namedQueries.entrySet()) {
+            result.put(entry.getKey(), entry.getValue().getQueryString());
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    /**
+     * Returns all named queries with their full NamedQuery objects.
+     *
+     * @return an unmodifiable map of query names to NamedQuery objects
+     */
+    public Map<String, NamedQuery> getNamedQueriesMap() {
+        return Collections.unmodifiableMap(new java.util.HashMap<>(namedQueries));
     }
 }
 

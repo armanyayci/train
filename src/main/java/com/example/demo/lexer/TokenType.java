@@ -46,6 +46,11 @@ public enum TokenType {
     QUERY("QUERY"),
     AS("AS"),
     RUN("RUN"),
+    WITH("WITH"),
+    LIST("LIST"),
+    DROP("DROP"),
+    QUERIES("QUERIES"),
+    HELP("HELP"),
 
     // Transaction commands
     BEGIN("BEGIN"),
@@ -67,6 +72,7 @@ public enum TokenType {
     INTEGER("INTEGER"),
     DECIMAL("DECIMAL"),
     IDENTIFIER("IDENTIFIER"),
+    PARAMETER("PARAMETER"),
 
     // Operators
     GREATER_THAN(">"),
@@ -149,7 +155,7 @@ public enum TokenType {
                 this == BACKUP || this == RESTORE || this == STATS || this == CONSTRAINT ||
                 this == MIN || this == MAX || this == HISTORY ||
                 this == BEGIN || this == COMMIT || this == ROLLBACK ||
-                this == DEFINE || this == RUN;
+                this == DEFINE || this == RUN || this == LIST || this == DROP || this == QUERY;
     }
 }
 

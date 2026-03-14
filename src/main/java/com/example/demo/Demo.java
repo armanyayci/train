@@ -334,6 +334,125 @@ public class Demo {
         executeCommand(database, runAffordableProducts);
         System.out.println();
 
+        // ===== PARAMETERIZED QUERY Commands =====
+        System.out.println("\n=== PARAMETERIZED QUERY Commands ===\n");
+
+        // Define a parameterized query for high-rated suppliers with dynamic rating and status
+        String defineHighRatedParam = "DEFINE QUERY high_rated AS FETCH SUPPLIERS GIVEN RATING >= :min_rating AND STATUS = :status";
+        System.out.println("Command: " + defineHighRatedParam);
+        executeCommand(database, defineHighRatedParam);
+        System.out.println();
+
+        // Run the parameterized query with min_rating 4 and status "Active"
+        String runHighRatedParam1 = "RUN QUERY high_rated WITH min_rating 4, status \"Active\"";
+        System.out.println("Command: " + runHighRatedParam1);
+        executeCommand(database, runHighRatedParam1);
+        System.out.println();
+
+        // Run the same query with different parameters (min_rating 3, status "Active")
+        String runHighRatedParam2 = "RUN QUERY high_rated WITH min_rating 3, status \"Active\"";
+        System.out.println("Command: " + runHighRatedParam2);
+        executeCommand(database, runHighRatedParam2);
+        System.out.println();
+
+        // Define a parameterized query for products with dynamic price limit
+        String defineAffordableParam = "DEFINE QUERY affordable_by_price AS FETCH PRODUCTS GIVEN PRICE <= :max_price";
+        System.out.println("Command: " + defineAffordableParam);
+        executeCommand(database, defineAffordableParam);
+        System.out.println();
+
+        // Run with max_price 50
+        String runAffordable50 = "RUN QUERY affordable_by_price WITH max_price 50";
+        System.out.println("Command: " + runAffordable50);
+        executeCommand(database, runAffordable50);
+        System.out.println();
+
+        // Run with max_price 100
+        String runAffordable100 = "RUN QUERY affordable_by_price WITH max_price 100";
+        System.out.println("Command: " + runAffordable100);
+        executeCommand(database, runAffordable100);
+        System.out.println();
+
+        // Define a parameterized query with string parameter for name search
+        String defineNameSearch = "DEFINE QUERY suppliers_by_name AS FETCH SUPPLIERS GIVEN name CONTAINS :search_term";
+        System.out.println("Command: " + defineNameSearch);
+        executeCommand(database, defineNameSearch);
+        System.out.println();
+
+        // Run with different search terms
+        String runSearchTech = "RUN QUERY suppliers_by_name WITH search_term \"Tech\"";
+        System.out.println("Command: " + runSearchTech);
+        executeCommand(database, runSearchTech);
+        System.out.println();
+
+        String runSearchCorp = "RUN QUERY suppliers_by_name WITH search_term \"Corp\"";
+        System.out.println("Command: " + runSearchCorp);
+        executeCommand(database, runSearchCorp);
+        System.out.println();
+
+        // ===== PARAMETER VALIDATION Error Cases =====
+        System.out.println("\n=== PARAMETER VALIDATION Error Cases ===\n");
+
+        // Error: Missing required parameter
+        String runMissingParam = "RUN QUERY high_rated WITH min_rating 4";
+        System.out.println("Command: " + runMissingParam);
+        System.out.println("(Expected error: missing 'status' parameter)");
+        executeCommand(database, runMissingParam);
+        System.out.println();
+
+        // Error: Unknown parameter
+        String runUnknownParam = "RUN QUERY high_rated WITH min_rating 4, status \"Active\", extra_param 123";
+        System.out.println("Command: " + runUnknownParam);
+        System.out.println("(Expected error: unknown 'extra_param' parameter)");
+        executeCommand(database, runUnknownParam);
+        System.out.println();
+
+        // Error: Missing multiple parameters
+        String runNoParams = "RUN QUERY high_rated";
+        System.out.println("Command: " + runNoParams);
+        System.out.println("(Expected error: missing 'min_rating' and 'status' parameters)");
+        executeCommand(database, runNoParams);
+        System.out.println();
+
+        // ===== LIST QUERIES Command =====
+        System.out.println("\n=== LIST QUERIES Command ===\n");
+
+        // List all defined queries and their parameters
+        String listQueries = "LIST QUERIES";
+        System.out.println("Command: " + listQueries);
+        executeCommand(database, listQueries);
+        System.out.println();
+
+        // ===== DROP QUERY Command =====
+        System.out.println("\n=== DROP QUERY Command ===\n");
+
+        // Drop a query
+        String dropQuery = "DROP QUERY suppliers_by_name";
+        System.out.println("Command: " + dropQuery);
+        executeCommand(database, dropQuery);
+        System.out.println();
+
+        // List queries again to verify removal
+        System.out.println("Command: " + listQueries);
+        executeCommand(database, listQueries);
+        System.out.println();
+
+        // Try to drop a non-existent query (should error)
+        String dropNonExistent = "DROP QUERY non_existent_query";
+        System.out.println("Command: " + dropNonExistent);
+        System.out.println("(Expected error: query not defined)");
+        executeCommand(database, dropNonExistent);
+        System.out.println();
+
+        // ===== QUERY HELP Command =====
+        System.out.println("\n=== QUERY HELP Command ===\n");
+
+        // Display help for named queries
+        String queryHelp = "QUERY HELP";
+        System.out.println("Command: " + queryHelp);
+        executeCommand(database, queryHelp);
+        System.out.println();
+
         // ===== BACKUP and RESTORE Commands =====
         System.out.println("\n=== BACKUP and RESTORE Commands ===\n");
 

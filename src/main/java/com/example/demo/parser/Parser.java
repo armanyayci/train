@@ -6,6 +6,7 @@ import com.example.demo.lexer.Token;
 import com.example.demo.lexer.TokenType;
 import com.example.demo.model.Record;
 import com.example.demo.storage.Database;
+import com.example.demo.storage.NamedQuery;
 import com.example.demo.storage.Table;
 
 import java.util.ArrayList;
@@ -119,6 +120,12 @@ public class Parser {
                 return parseDefineQuery();
             case RUN:
                 return parseRunQuery();
+            case LIST:
+                return parseListQueries();
+            case DROP:
+                return parseDropQuery();
+            case QUERY:
+                return parseQueryCommand();
             default:
                 return ParseResult.error("Unknown command: " + firstToken.getType());
         }
@@ -775,7 +782,7 @@ public class Parser {
 
     /**
      * Parses a RUN QUERY command.
-     * Syntax: RUN QUERY <name>
+     * Syntax: RUN QUERY <name> [WITH param1 value1, param2 value2, ...]
      *
      * @return a ParseResult indicating success or failure
      */
@@ -783,19 +790,225 @@ public class Parser {
         consume(TokenType.RUN, "Expected RUN keyword");
         consume(TokenType.QUERY, "Expected QUERY keyword after RUN");
         Token nameToken = consume(TokenType.IDENTIFIER, "Expected query name after RUN QUERY");
-        String query = database.getQuery(nameToken.getLexeme());
-        if (query == null) {
+
+        // Get the named query object to access parameter information
+        NamedQuery namedQuery = database.getNamedQuery(nameToken.getLexeme());
+        if (namedQuery == null) {
             return ParseResult.error("Query '" + nameToken.getLexeme() + "' is not defined");
         }
 
+        // Parse optional WITH clause for parameters
+        Map<String, Object> parameters = new java.util.HashMap<>();
+        if (check(TokenType.WITH)) {
+            advance(); // consume WITH
+            parseParameters(parameters);
+        }
+
+        // Validate parameters against required parameters
+        NamedQuery.ValidationResult validationResult =
+                namedQuery.validateParameters(parameters.keySet());
+        if (!validationResult.isValid()) {
+            return ParseResult.error("Parameter validation failed for query '" +
+                    nameToken.getLexeme() + "': " + validationResult.getErrorMessage());
+        }
+
+        // Substitute parameters in the query
+        String substitutedQuery = substituteParameters(namedQuery.getQueryString(), parameters);
+
         try {
-            Lexer lexer = new Lexer(query);
+            Lexer lexer = new Lexer(substitutedQuery);
             List<Token> queryTokens = lexer.tokenize();
             Parser queryParser = new Parser(queryTokens, database);
             return queryParser.parse();
         } catch (Exception e) {
             return ParseResult.error("Failed to run query '" + nameToken.getLexeme() + "': " + e.getMessage());
         }
+    }
+
+    /**
+     * Parses parameter assignments from the WITH clause.
+     * Syntax: param1 value1, param2 value2, ...
+     *
+     * @param parameters the map to populate with parameter names and values
+     */
+    private void parseParameters(Map<String, Object> parameters) {
+        boolean expectMore = true;
+        while (expectMore && !isAtEnd()) {
+            // Expect parameter name (identifier)
+            Token paramNameToken = consume(TokenType.IDENTIFIER, "Expected parameter name");
+            String paramName = paramNameToken.getLexeme();
+
+            // Expect value (string, integer, or decimal)
+            Token valueToken = consumeValue("Expected value for parameter '" + paramName + "'");
+            parameters.put(paramName, valueToken.getLiteral());
+
+            // Check for comma to continue
+            if (check(TokenType.COMMA)) {
+                advance(); // consume comma
+            } else {
+                expectMore = false;
+            }
+        }
+    }
+
+    /**
+     * Substitutes parameter placeholders in a query with actual values.
+     *
+     * @param query the query string with parameter placeholders (e.g., :min_rating)
+     * @param parameters the map of parameter names to values
+     * @return the query string with parameters substituted
+     */
+    private String substituteParameters(String query, Map<String, Object> parameters) {
+        String result = query;
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            String placeholder = ":" + entry.getKey();
+            String value;
+            if (entry.getValue() instanceof String) {
+                value = "\"" + entry.getValue() + "\"";
+            } else {
+                value = entry.getValue().toString();
+            }
+            result = result.replace(placeholder, value);
+        }
+        return result;
+    }
+
+    /**
+     * Parses a LIST QUERIES command.
+     * Syntax: LIST QUERIES
+     *
+     * @return a ParseResult containing the list of defined queries
+     */
+    private ParseResult parseListQueries() {
+        consume(TokenType.LIST, "Expected LIST keyword");
+        consume(TokenType.QUERIES, "Expected QUERIES keyword after LIST");
+
+        java.util.Map<String, NamedQuery> queries = database.getNamedQueriesMap();
+
+        if (queries.isEmpty()) {
+            return ParseResult.success("No queries defined");
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Defined queries (").append(queries.size()).append("):\n");
+
+        for (java.util.Map.Entry<String, NamedQuery> entry : queries.entrySet()) {
+            String name = entry.getKey();
+            NamedQuery query = entry.getValue();
+
+            sb.append("  ").append(name);
+
+            if (query.hasParameters()) {
+                sb.append(" (parameters: ").append(String.join(", ", query.getRequiredParameters())).append(")");
+            } else {
+                sb.append(" (no parameters)");
+            }
+            sb.append("\n");
+        }
+
+        return ParseResult.success(sb.toString().trim());
+    }
+
+    /**
+     * Parses a DROP QUERY command.
+     * Syntax: DROP QUERY <name>
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseDropQuery() {
+        consume(TokenType.DROP, "Expected DROP keyword");
+        consume(TokenType.QUERY, "Expected QUERY keyword after DROP");
+        Token nameToken = consume(TokenType.IDENTIFIER, "Expected query name after DROP QUERY");
+        String queryName = nameToken.getLexeme();
+
+        if (!database.hasQuery(queryName)) {
+            return ParseResult.error("Query '" + queryName + "' is not defined");
+        }
+
+        database.removeQuery(queryName);
+        return ParseResult.success("Dropped query '" + queryName + "'");
+    }
+
+    /**
+     * Parses a QUERY command.
+     * Currently supports: QUERY HELP
+     *
+     * @return a ParseResult containing help information
+     */
+    private ParseResult parseQueryCommand() {
+        consume(TokenType.QUERY, "Expected QUERY keyword");
+
+        if (check(TokenType.HELP)) {
+            advance(); // consume HELP
+            return ParseResult.success(buildQueryHelpText());
+        }
+
+        return ParseResult.error("Expected HELP after QUERY");
+    }
+
+    /**
+     * Builds the help text for named query operations.
+     *
+     * @return a formatted help string
+     */
+    private String buildQueryHelpText() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Named Query Help ===\n\n");
+
+        sb.append("Named queries allow you to save and reuse frequently used queries with optional parameters.\n\n");
+
+        sb.append("Available Commands:\n\n");
+
+        sb.append("1. DEFINE QUERY - Create a new named query\n");
+        sb.append("   Syntax: DEFINE QUERY <name> AS <query>\n");
+        sb.append("   Example: DEFINE QUERY high_rated AS FETCH SUPPLIERS GIVEN RATING >= :min_rating\n");
+        sb.append("   Note: Use :parameter_name syntax for dynamic parameters\n\n");
+
+        sb.append("2. RUN QUERY - Execute a named query\n");
+        sb.append("   Syntax: RUN QUERY <name> [WITH param1 value1, param2 value2, ...]\n");
+        sb.append("   Example: RUN QUERY high_rated WITH min_rating 4\n");
+        sb.append("   Example: RUN QUERY high_rated WITH min_rating 4, status \"Active\"\n");
+        sb.append("   Note: String values must be quoted, numbers can be literal\n\n");
+
+        sb.append("3. LIST QUERIES - Display all defined queries\n");
+        sb.append("   Syntax: LIST QUERIES\n");
+        sb.append("   Shows: Query names and their required parameters (if any)\n\n");
+
+        sb.append("4. DROP QUERY - Remove a named query\n");
+        sb.append("   Syntax: DROP QUERY <name>\n");
+        sb.append("   Example: DROP QUERY high_rated\n\n");
+
+        sb.append("5. QUERY HELP - Display this help message\n");
+        sb.append("   Syntax: QUERY HELP\n\n");
+
+        sb.append("Parameter Rules:\n");
+        sb.append("- Parameters are defined using :parameter_name syntax in DEFINE QUERY\n");
+        sb.append("- Parameter names must start with a letter or underscore, followed by alphanumeric chars\n");
+        sb.append("- All parameters defined in the query must be provided when running\n");
+        sb.append("- No extra parameters can be provided that weren't defined\n");
+        sb.append("- Parameter values can be numbers (integer or decimal) or quoted strings\n\n");
+
+        sb.append("Examples:\n\n");
+
+        sb.append("-- Define a query with no parameters\n");
+        sb.append("DEFINE QUERY all_active AS FETCH SUPPLIERS GIVEN STATUS = \"Active\"\n\n");
+
+        sb.append("-- Define a query with one parameter\n");
+        sb.append("DEFINE QUERY by_rating AS FETCH SUPPLIERS GIVEN RATING >= :min_rating\n\n");
+
+        sb.append("-- Define a query with multiple parameters\n");
+        sb.append("DEFINE QUERY filtered AS FETCH SUPPLIERS GIVEN RATING >= :min_rating AND STATUS = :status\n\n");
+
+        sb.append("-- Run the queries\n");
+        sb.append("RUN QUERY all_active\n");
+        sb.append("RUN QUERY by_rating WITH min_rating 4\n");
+        sb.append("RUN QUERY filtered WITH min_rating 3, status \"Active\"\n\n");
+
+        sb.append("-- Manage queries\n");
+        sb.append("LIST QUERIES\n");
+        sb.append("DROP QUERY by_rating");
+
+        return sb.toString();
     }
 
     private boolean isEntityTypeToken(TokenType type) {

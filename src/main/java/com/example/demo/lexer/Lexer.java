@@ -98,6 +98,11 @@ public class Lexer {
                 string();
                 break;
 
+            // Parameter placeholder (e.g., :min_rating)
+            case ':':
+                parameter();
+                break;
+
             default:
                 if (isDigit(c)) {
                     number();
@@ -179,6 +184,27 @@ public class Lexer {
         } else {
             addToken(TokenType.IDENTIFIER);
         }
+    }
+
+    /**
+     * Scans a parameter placeholder (e.g., :min_rating).
+     * The colon has already been consumed.
+     */
+    private void parameter() {
+        // Consume the identifier after the colon
+        if (!isAlpha(peek())) {
+            // Not a valid parameter - treat as unknown
+            addToken(TokenType.UNKNOWN);
+            return;
+        }
+
+        while (isAlphaNumeric(peek())) {
+            advance();
+        }
+
+        // Get the parameter name (without the colon)
+        String paramName = source.substring(start + 1, current);
+        addToken(TokenType.PARAMETER, paramName);
     }
 
     /**
