@@ -1,6 +1,7 @@
 package com.example.demo.parser;
 
 
+import com.example.demo.lexer.Lexer;
 import com.example.demo.lexer.Token;
 import com.example.demo.lexer.TokenType;
 import com.example.demo.model.Record;
@@ -106,6 +107,18 @@ public class Parser {
                 return parseAggregate(TokenType.MAX);
             case HISTORY:
                 return parseHistory();
+            case DISTINCT:
+                return parseDistinct();
+            case BEGIN:
+                return parseBegin();
+            case COMMIT:
+                return parseCommit();
+            case ROLLBACK:
+                return parseRollback();
+            case DEFINE:
+                return parseDefineQuery();
+            case RUN:
+                return parseRunQuery();
             default:
                 return ParseResult.error("Unknown command: " + firstToken.getType());
         }
@@ -227,6 +240,12 @@ public class Parser {
 
         // Build the record
         Record record = recordBuilder.build();
+
+        // Check if we're in a transaction
+        if (database.isTransactionActive()) {
+            database.getTransaction().bufferSave(tableName, record);
+            return ParseResult.success("Buffered SAVE to " + tableName + " (transaction pending): " + record.getId(), record);
+        }
 
         // Get or create the table and insert the record
         Table table = database.getOrCreateTable(tableName);
@@ -445,6 +464,12 @@ public class Parser {
             predicate = buildOrPredicate(orGroups);
         }
 
+        // Check if we're in a transaction
+        if (database.isTransactionActive()) {
+            database.getTransaction().bufferDelete(tableName, predicate);
+            return ParseResult.success("Buffered DELETE from " + tableName + " (transaction pending)");
+        }
+
         int deletedCount = table.deleteIf(predicate);
         return ParseResult.success("Deleted " + deletedCount + " record(s) from " + tableName, deletedCount);
     }
@@ -495,6 +520,12 @@ public class Parser {
 
         if (updates.isEmpty()) {
             return ParseResult.error("UPDATE requires at least one field assignment");
+        }
+
+        // Check if we're in a transaction
+        if (database.isTransactionActive()) {
+            database.getTransaction().bufferUpdate(tableName, predicate, updates);
+            return ParseResult.success("Buffered UPDATE to " + tableName + " (transaction pending)");
         }
 
         int updatedCount;
@@ -617,6 +648,156 @@ public class Parser {
         return ParseResult.success("Showing " + results.size() + " history entr" + (results.size() == 1 ? "y" : "ies"), results);
     }
 
+    /**
+     * Parses a DISTINCT command.
+     * Syntax: DISTINCT <entity_type_plural> [GIVEN <conditions>] BY <field>
+     *
+     * @return a ParseResult containing the distinct values
+     */
+    private ParseResult parseDistinct() {
+        consume(TokenType.DISTINCT, "Expected DISTINCT keyword");
+
+        Token entityTypeToken = consumeEntityType("Expected entity type after DISTINCT");
+        String tableName = singularizeTableName(entityTypeToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        Predicate<Record> predicate = record -> true;
+        if (check(TokenType.GIVEN)) {
+            advance();
+            List<List<Condition>> orGroups = parseConditions();
+            predicate = buildOrPredicate(orGroups);
+        }
+
+        consume(TokenType.BY, "Expected BY keyword after DISTINCT conditions");
+        Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after BY");
+        String fieldName = fieldToken.getLexeme();
+
+        List<Record> results = table.find(predicate);
+        List<Record> distinctRecords = new ArrayList<>();
+        java.util.Set<Object> seen = new java.util.LinkedHashSet<>();
+        for (Record record : results) {
+            Object value = record.getField(fieldName);
+            if (seen.add(value)) {
+                Record distinctRecord = Record.builder()
+                        .field(fieldName, value)
+                        .build();
+                distinctRecords.add(distinctRecord);
+            }
+        }
+
+        return ParseResult.success("Found " + distinctRecords.size() + " distinct value(s) for " + fieldName + " in " + tableName, distinctRecords);
+    }
+
+    /**
+     * Parses a BEGIN command to start a transaction.
+     * Syntax: BEGIN
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseBegin() {
+        consume(TokenType.BEGIN, "Expected BEGIN keyword");
+
+        try {
+            database.beginTransaction();
+            return ParseResult.success("Transaction started");
+        } catch (IllegalStateException e) {
+            return ParseResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a COMMIT command to commit the current transaction.
+     * Syntax: COMMIT
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseCommit() {
+        consume(TokenType.COMMIT, "Expected COMMIT keyword");
+
+        try {
+            int count = database.commitTransaction();
+            return ParseResult.success("Transaction committed: " + count + " operation(s) applied");
+        } catch (IllegalStateException e) {
+            return ParseResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a ROLLBACK command to rollback the current transaction.
+     * Syntax: ROLLBACK
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseRollback() {
+        consume(TokenType.ROLLBACK, "Expected ROLLBACK keyword");
+
+        try {
+            int count = database.rollbackTransaction();
+            return ParseResult.success("Transaction rolled back: " + count + " operation(s) discarded");
+        } catch (IllegalStateException e) {
+            return ParseResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a DEFINE QUERY command.
+     * Syntax: DEFINE QUERY <name> AS <command>
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseDefineQuery() {
+        consume(TokenType.DEFINE, "Expected DEFINE keyword");
+        consume(TokenType.QUERY, "Expected QUERY keyword after DEFINE");
+        Token nameToken = consume(TokenType.IDENTIFIER, "Expected query name after DEFINE QUERY");
+        consume(TokenType.AS, "Expected AS keyword after query name");
+
+        int queryStart = current;
+        if (queryStart >= tokens.size() || peek().getType() == TokenType.EOF) {
+            return ParseResult.error("Expected query definition after AS");
+        }
+
+        String query = buildCommandFromTokens(queryStart, tokens.size());
+        if (query.isEmpty()) {
+            return ParseResult.error("Query definition cannot be empty");
+        }
+
+        try {
+            database.defineQuery(nameToken.getLexeme(), query);
+            return ParseResult.success("Defined query '" + nameToken.getLexeme() + "'");
+        } catch (IllegalArgumentException e) {
+            return ParseResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a RUN QUERY command.
+     * Syntax: RUN QUERY <name>
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseRunQuery() {
+        consume(TokenType.RUN, "Expected RUN keyword");
+        consume(TokenType.QUERY, "Expected QUERY keyword after RUN");
+        Token nameToken = consume(TokenType.IDENTIFIER, "Expected query name after RUN QUERY");
+        String query = database.getQuery(nameToken.getLexeme());
+        if (query == null) {
+            return ParseResult.error("Query '" + nameToken.getLexeme() + "' is not defined");
+        }
+
+        try {
+            Lexer lexer = new Lexer(query);
+            List<Token> queryTokens = lexer.tokenize();
+            Parser queryParser = new Parser(queryTokens, database);
+            return queryParser.parse();
+        } catch (Exception e) {
+            return ParseResult.error("Failed to run query '" + nameToken.getLexeme() + "': " + e.getMessage());
+        }
+    }
+
     private boolean isEntityTypeToken(TokenType type) {
         switch (type) {
             case SUPPLIER:
@@ -634,8 +815,14 @@ public class Parser {
     }
 
     private String buildOriginalCommand() {
+        return buildCommandFromTokens(0, tokens.size());
+    }
+
+    private String buildCommandFromTokens(int startIndex, int endIndex) {
         StringBuilder sb = new StringBuilder();
-        for (Token token : tokens) {
+        int end = Math.min(endIndex, tokens.size());
+        for (int i = startIndex; i < end; i++) {
+            Token token = tokens.get(i);
             if (token.getType() == TokenType.EOF) {
                 break;
             }
@@ -648,7 +835,7 @@ public class Parser {
                 sb.append(token.getLexeme());
             }
         }
-        return sb.toString();
+        return sb.toString().trim();
     }
 
     /**

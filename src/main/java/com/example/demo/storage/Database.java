@@ -19,6 +19,9 @@ public class Database implements Serializable {
     private final AtomicLong commandsExecuted = new AtomicLong(0);
     private final java.util.Deque<CommandHistoryEntry> commandHistory = new java.util.ArrayDeque<>();
     private Long lastBackupTimestamp = null;
+    private final Transaction transaction = new Transaction();
+    private final java.util.Map<String, String> namedQueries = new java.util.concurrent.ConcurrentHashMap<>();
+    private final AutoBackupScheduler autoBackupScheduler = new AutoBackupScheduler(this);
 
     /**
      * Creates a new database with the specified name.
@@ -31,6 +34,33 @@ public class Database implements Serializable {
         }
         this.name = name;
         this.tables = new ConcurrentHashMap<>();
+    }
+
+    // ==================== Auto Backup Methods ====================
+
+    /**
+     * Starts the automatic backup scheduler.
+     * Backups are created every 30 seconds in the auto_backups directory.
+     * Auto-backup files older than 30 minutes are automatically deleted.
+     */
+    public void startAutoBackup() {
+        autoBackupScheduler.start();
+    }
+
+    /**
+     * Stops the automatic backup scheduler.
+     */
+    public void stopAutoBackup() {
+        autoBackupScheduler.stop();
+    }
+
+    /**
+     * Checks if automatic backup is running.
+     *
+     * @return true if auto backup is enabled
+     */
+    public boolean isAutoBackupRunning() {
+        return autoBackupScheduler.isRunning();
     }
 
     /**
@@ -285,6 +315,125 @@ public class Database implements Serializable {
     @Override
     public String toString() {
         return "Database{name='" + name + "', tableCount=" + tables.size() + '}';
+    }
+
+    // ==================== Transaction Methods ====================
+
+    /**
+     * Begins a new transaction.
+     *
+     * @throws IllegalStateException if a transaction is already active
+     */
+    public void beginTransaction() {
+        transaction.begin();
+    }
+
+    /**
+     * Commits the current transaction, applying all buffered operations.
+     *
+     * @return the number of operations committed
+     * @throws IllegalStateException if no transaction is active
+     */
+    public int commitTransaction() {
+        return transaction.commit(this);
+    }
+
+    /**
+     * Rolls back the current transaction, discarding all buffered operations.
+     *
+     * @return the number of operations discarded
+     * @throws IllegalStateException if no transaction is active
+     */
+    public int rollbackTransaction() {
+        return transaction.rollback();
+    }
+
+    /**
+     * Checks if a transaction is currently active.
+     *
+     * @return true if a transaction is active
+     */
+    public boolean isTransactionActive() {
+        return transaction.isActive();
+    }
+
+    /**
+     * Gets the transaction manager for this database.
+     *
+     * @return the transaction instance
+     */
+    public Transaction getTransaction() {
+        return transaction;
+    }
+
+    // ==================== Named Query Methods ====================
+
+    /**
+     * Registers or updates a named query.
+     *
+     * @param name the query name
+     * @param query the query string to store
+     */
+    public void defineQuery(String name, String query) {
+        Objects.requireNonNull(name, "Query name cannot be null");
+        Objects.requireNonNull(query, "Query string cannot be null");
+        String trimmedName = name.trim();
+        String trimmedQuery = query.trim();
+        if (trimmedName.isEmpty()) {
+            throw new IllegalArgumentException("Query name cannot be empty");
+        }
+        if (trimmedQuery.isEmpty()) {
+            throw new IllegalArgumentException("Query string cannot be empty");
+        }
+        namedQueries.put(trimmedName.toUpperCase(), trimmedQuery);
+    }
+
+    /**
+     * Checks if a named query exists.
+     *
+     * @param name the query name
+     * @return true if the query exists
+     */
+    public boolean hasQuery(String name) {
+        if (name == null) {
+            return false;
+        }
+        return namedQueries.containsKey(name.trim().toUpperCase());
+    }
+
+    /**
+     * Retrieves a named query by name.
+     *
+     * @param name the query name
+     * @return the query string or null if not found
+     */
+    public String getQuery(String name) {
+        if (name == null) {
+            return null;
+        }
+        return namedQueries.get(name.trim().toUpperCase());
+    }
+
+    /**
+     * Removes a named query from the registry.
+     *
+     * @param name the query name
+     * @return true if the query was removed
+     */
+    public boolean removeQuery(String name) {
+        if (name == null) {
+            return false;
+        }
+        return namedQueries.remove(name.trim().toUpperCase()) != null;
+    }
+
+    /**
+     * Returns all named queries.
+     *
+     * @return an unmodifiable map of query names to query strings
+     */
+    public java.util.Map<String, String> getNamedQueries() {
+        return java.util.Collections.unmodifiableMap(namedQueries);
     }
 }
 

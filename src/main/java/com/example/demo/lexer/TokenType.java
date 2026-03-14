@@ -19,6 +19,7 @@ public enum TokenType {
     SAVE("SAVE"),
     FETCH("FETCH"),
     COUNT("COUNT"),
+    DISTINCT("DISTINCT"),
     DELETE("DELETE"),
     UPDATE("UPDATE"),
     STATS("STATS"),
@@ -41,6 +42,15 @@ public enum TokenType {
     ASC("ASC"),
     DESC("DESC"),
     LIMIT("LIMIT"),
+    DEFINE("DEFINE"),
+    QUERY("QUERY"),
+    AS("AS"),
+    RUN("RUN"),
+
+    // Transaction commands
+    BEGIN("BEGIN"),
+    COMMIT("COMMIT"),
+    ROLLBACK("ROLLBACK"),
 
     // Entity types (can be extended)
     SUPPLIER("SUPPLIER"),
@@ -135,9 +145,11 @@ public enum TokenType {
      * @return true if this is a command keyword
      */
     public boolean isCommand() {
-        return this == SAVE || this == FETCH || this == COUNT || this == DELETE || this == UPDATE ||
+        return this == SAVE || this == FETCH || this == COUNT || this == DISTINCT || this == DELETE || this == UPDATE ||
                 this == BACKUP || this == RESTORE || this == STATS || this == CONSTRAINT ||
-                this == MIN || this == MAX || this == HISTORY;
+                this == MIN || this == MAX || this == HISTORY ||
+                this == BEGIN || this == COMMIT || this == ROLLBACK ||
+                this == DEFINE || this == RUN;
     }
 }
 

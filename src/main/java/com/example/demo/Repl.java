@@ -30,10 +30,16 @@ public class Repl {
               SAVE <entity> "name" FIELD value ...   - Insert a record
               FETCH <entities> [GIVEN field op val]  - Query records
               COUNT <entities> [GIVEN field op val]  - Count records
+              DISTINCT <entities> [GIVEN ...] BY <field>        - Unique field values
               CONSTRAINT <entity> <conditions>       - Register constraints
               MIN <entities> [GIVEN field op val] FIELD <field> - Find minimum value
               MAX <entities> [GIVEN field op val] FIELD <field> - Find maximum value
               HISTORY [count] | HISTORY <entities> <count>      - Show command history
+              DEFINE QUERY <name> AS <command>       - Define a named query
+              RUN QUERY <name>                       - Run a named query
+              BEGIN                                  - Start a transaction
+              COMMIT                                 - Commit current transaction
+              ROLLBACK                               - Rollback current transaction
               STATS                                  - Show database statistics
               EXIT                                   - Exit the database
             
@@ -206,6 +212,8 @@ public class Repl {
     public void shutdown() {
         running = false;
         System.out.println("\nShutting down database...");
+        // Stop auto-backup scheduler
+        database.stopAutoBackup();
         System.out.println("Goodbye!");
     }
 
@@ -217,6 +225,9 @@ public class Repl {
     public static void main(String[] args) {
         String dbName = args.length > 0 ? args[0] : "CustomDB";
         Database database = new Database(dbName);
+
+        // Start automatic backup (every 30 seconds, deletes files older than 30 minutes)
+        database.startAutoBackup();
 
         Repl repl = new Repl(database);
         repl.start();

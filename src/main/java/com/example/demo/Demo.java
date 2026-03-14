@@ -21,6 +21,10 @@ public class Demo {
         // Create a database
         Database database = new Database("MyDatabase");
         System.out.println("Created database: " + database.getName());
+
+        // Start automatic backup (every 30 seconds, deletes files older than 30 minutes)
+        database.startAutoBackup();
+        System.out.println("Auto-backup enabled (30s interval, 30min retention)");
         System.out.println();
 
         // ===== SAVE Commands =====
@@ -257,6 +261,77 @@ public class Demo {
         String fetchAfterUpdates = "FETCH SUPPLIERS ORDER BY RATING DESC";
         System.out.println("Command: " + fetchAfterUpdates);
         executeCommand(database, fetchAfterUpdates);
+        System.out.println();
+
+        // ===== TRANSACTION Commands =====
+        System.out.println("\n=== TRANSACTION Commands ===\n");
+
+        String beginTransaction = "BEGIN";
+        System.out.println("Command: " + beginTransaction);
+        executeCommand(database, beginTransaction);
+        System.out.println();
+
+        String bufferedSave = "SAVE SUPPLIER \"Transaction Vendor\" RATING 4 STATUS \"Pending\"";
+        System.out.println("Command: " + bufferedSave);
+        executeCommand(database, bufferedSave);
+        System.out.println();
+
+        String bufferedUpdate = "UPDATE SUPPLIERS GIVEN name = \"Budget Parts\" SET STATUS = \"Active\"";
+        System.out.println("Command: " + bufferedUpdate);
+        executeCommand(database, bufferedUpdate);
+        System.out.println();
+
+        String fetchDuringTransaction = "FETCH SUPPLIERS GIVEN name CONTAINS \"Transaction\"";
+        System.out.println("Command: " + fetchDuringTransaction);
+        executeCommand(database, fetchDuringTransaction);
+        System.out.println();
+
+        String rollbackTransaction = "ROLLBACK";
+        System.out.println("Command: " + rollbackTransaction);
+        executeCommand(database, rollbackTransaction);
+        System.out.println();
+
+        String beginTransactionCommit = "BEGIN";
+        System.out.println("Command: " + beginTransactionCommit);
+        executeCommand(database, beginTransactionCommit);
+        System.out.println();
+
+        String bufferedDelete = "DELETE SUPPLIERS GIVEN name = \"Budget Parts\"";
+        System.out.println("Command: " + bufferedDelete);
+        executeCommand(database, bufferedDelete);
+        System.out.println();
+
+        String commitTransaction = "COMMIT";
+        System.out.println("Command: " + commitTransaction);
+        executeCommand(database, commitTransaction);
+        System.out.println();
+
+        String fetchAfterTransaction = "FETCH SUPPLIERS ORDER BY RATING DESC";
+        System.out.println("Command: " + fetchAfterTransaction);
+        executeCommand(database, fetchAfterTransaction);
+        System.out.println();
+
+        // ===== NAMED QUERY Commands =====
+        System.out.println("\n=== NAMED QUERY Commands ===\n");
+
+        String defineHighRated = "DEFINE QUERY high_rated_suppliers AS FETCH SUPPLIERS GIVEN RATING >= 4 AND STATUS = \"Active\"";
+        System.out.println("Command: " + defineHighRated);
+        executeCommand(database, defineHighRated);
+        System.out.println();
+
+        String runHighRated = "RUN QUERY high_rated_suppliers";
+        System.out.println("Command: " + runHighRated);
+        executeCommand(database, runHighRated);
+        System.out.println();
+
+        String defineAffordableProducts = "DEFINE QUERY affordable_products AS FETCH PRODUCTS GIVEN PRICE <= 50";
+        System.out.println("Command: " + defineAffordableProducts);
+        executeCommand(database, defineAffordableProducts);
+        System.out.println();
+
+        String runAffordableProducts = "RUN QUERY affordable_products";
+        System.out.println("Command: " + runAffordableProducts);
+        executeCommand(database, runAffordableProducts);
         System.out.println();
 
         // ===== BACKUP and RESTORE Commands =====
