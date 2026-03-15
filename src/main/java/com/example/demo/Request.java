@@ -34,7 +34,16 @@ public class Request {
     }
 
     public String getHeader(String headerName) {
-        return headers.get(headerName);
+        String value = headers.get(headerName);
+        if (value != null) {
+            return value;
+        }
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(headerName)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     public String getParameter(String paramName) {

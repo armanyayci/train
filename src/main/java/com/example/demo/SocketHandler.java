@@ -1,15 +1,15 @@
 package com.example.demo;
 
-import com.example.demo.enums.HeaderKey;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.util.List;
 import java.util.Map;
 
+import static com.example.demo.enums.HeaderKey.AcceptEncoding;
 import static com.example.demo.enums.HeaderKey.Connection;
 
 
@@ -17,10 +17,12 @@ import static com.example.demo.enums.HeaderKey.Connection;
 public class SocketHandler implements Runnable {
     private Socket socket;
     private Map<String, Map<String, Handler>> handlers;
+    private final List<Filter> filters;
 
-    public SocketHandler(Socket socket, Map<String, Map<String, Handler>> handlers) {
+    public SocketHandler(Socket socket, Map<String, Map<String, Handler>> handlers, List<Filter> filters) {
         this.socket = socket;
         this.handlers = handlers;
+        this.filters = filters;
     }
 
     public void respond(int statusCode, String message, OutputStream out) throws IOException {
@@ -55,8 +57,26 @@ public class SocketHandler implements Runnable {
                     done = true;
                 }
 
-                boolean foundHandler = false;
                 Response response = new Response(out);
+                String acceptEncoding = request.getHeader(AcceptEncoding.value);
+                if (acceptEncoding != null && acceptEncoding.toLowerCase().contains("gzip")) {
+                    response.setUseGzip(true);
+                }
+
+                boolean filtersPassed = true;
+                for (Filter filter : filters) {
+                    if (!filter.doFilter(request, response)) {
+                        filtersPassed = false;
+                        break;
+                    }
+                }
+
+                if (!filtersPassed) {
+                    if (done) break;
+                    continue;
+                }
+
+                boolean foundHandler = false;
                 Map<String, Handler> methodsHandler = handlers.get(request.getMethod());
                 if (methodsHandler == null) {
                     respond(405, "Method not supported", out);

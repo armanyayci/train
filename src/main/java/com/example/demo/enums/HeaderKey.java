@@ -4,6 +4,9 @@ public enum HeaderKey {
     ContentType("Content-Type"),
     ContentLength("Content-Length"),
     Connection("Connection"),
+    TransferEncoding("Transfer-Encoding"),
+    AcceptEncoding("Accept-Encoding"),
+    ContentEncoding("Content-Encoding"),
     SetCookie("Set-Cookie");
 
     public final String value;
