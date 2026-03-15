@@ -12,6 +12,12 @@ package com.example.demo.lexer;
  * - CONSTRAINT <entity_type> <condition>
  * - MIN <entity_type> [GIVEN condition] FIELD <field_name>
  * - MAX <entity_type> [GIVEN condition] FIELD <field_name>
+ * - AVG <entity_type> [GIVEN condition] FIELD <field_name>
+ * - SUM <entity_type> [GIVEN condition] FIELD <field_name>
+ * - CREATE INDEX ON table_name (field_name)
+ * - LIST INDEXES
+ * - SEED DATABASE <table_name> <field_1> <field_2> ... N
+ * - TRUNCATE TABLE <table_name>
  * - HISTORY [<entity_type_plural> <count>] | [<count>]
  */
 public enum TokenType {
@@ -26,6 +32,8 @@ public enum TokenType {
     CONSTRAINT("CONSTRAINT"),
     MIN("MIN"),
     MAX("MAX"),
+    AVG("AVG"),
+    SUM("SUM"),
     HISTORY("HISTORY"),
     FIELD("FIELD"),
     SET("SET"),
@@ -51,6 +59,14 @@ public enum TokenType {
     DROP("DROP"),
     QUERIES("QUERIES"),
     HELP("HELP"),
+    CREATE("CREATE"),
+    INDEX("INDEX"),
+    INDEXES("INDEXES"),
+    ON("ON"),
+    SEED("SEED"),
+    DATABASE("DATABASE"),
+    TRUNCATE("TRUNCATE"),
+    TABLE("TABLE"),
 
     // Transaction commands
     BEGIN("BEGIN"),
@@ -153,7 +169,7 @@ public enum TokenType {
     public boolean isCommand() {
         return this == SAVE || this == FETCH || this == COUNT || this == DISTINCT || this == DELETE || this == UPDATE ||
                 this == BACKUP || this == RESTORE || this == STATS || this == CONSTRAINT ||
-                this == MIN || this == MAX || this == HISTORY ||
+                this == MIN || this == MAX || this == AVG || this == SUM || this == CREATE || this == SEED || this == TRUNCATE || this == HISTORY ||
                 this == BEGIN || this == COMMIT || this == ROLLBACK ||
                 this == DEFINE || this == RUN || this == LIST || this == DROP || this == QUERY;
     }

@@ -6,6 +6,7 @@ import com.example.demo.lexer.Token;
 import com.example.demo.lexer.TokenType;
 import com.example.demo.model.Record;
 import com.example.demo.storage.Database;
+import com.example.demo.storage.Index;
 import com.example.demo.storage.NamedQuery;
 import com.example.demo.storage.Table;
 
@@ -72,7 +73,7 @@ public class Parser {
         }
 
         if (!firstToken.getType().isCommand()) {
-            return ParseResult.error("Expected a command (SAVE, FETCH, DELETE, UPDATE, CONSTRAINT, MIN, MAX, HISTORY) but got: " +
+            return ParseResult.error("Expected a command (SAVE, FETCH, DELETE, UPDATE, CONSTRAINT, MIN, MAX, AVG, SUM, HISTORY) but got: " +
                     firstToken.getType() + " at position " + firstToken.getPosition());
         }
 
@@ -106,6 +107,16 @@ public class Parser {
                 return parseAggregate(TokenType.MIN);
             case MAX:
                 return parseAggregate(TokenType.MAX);
+            case AVG:
+                return parseAggregate(TokenType.AVG);
+            case SUM:
+                return parseAggregate(TokenType.SUM);
+            case CREATE:
+                return parseCreateIndex();
+            case SEED:
+                return parseSeedDatabase();
+            case TRUNCATE:
+                return parseTruncateTable();
             case HISTORY:
                 return parseHistory();
             case DISTINCT:
@@ -121,7 +132,7 @@ public class Parser {
             case RUN:
                 return parseRunQuery();
             case LIST:
-                return parseListQueries();
+                return parseListCommand();
             case DROP:
                 return parseDropQuery();
             case QUERY:
@@ -308,11 +319,13 @@ public class Parser {
             // Parse conditions with AND/OR support
             List<List<Condition>> orGroups = parseConditions();
 
-            // Build combined predicate from all conditions (AND/OR logic)
-            Predicate<Record> predicate = buildOrPredicate(orGroups);
-
-            // Execute query with predicate
-            results = table.find(predicate);
+            // Try to use index for simple single-condition queries
+            results = tryIndexLookup(table, orGroups);
+            if (results == null) {
+                // Fall back to predicate-based scan
+                Predicate<Record> predicate = buildOrPredicate(orGroups);
+                results = table.find(predicate);
+            }
         } else {
             // No condition - fetch all records
             results = table.findAll();
@@ -355,6 +368,35 @@ public class Parser {
     }
 
     /**
+     * Tries to use an index for a simple single-condition query.
+     * Returns null if index cannot be used (complex conditions, no index, etc.)
+     */
+    private List<Record> tryIndexLookup(Table table, List<List<Condition>> orGroups) {
+        // Only support simple single-condition queries for indexing
+        if (orGroups.size() != 1 || orGroups.get(0).size() != 1) {
+            return null;
+        }
+
+        Condition condition = orGroups.get(0).get(0);
+        String fieldName = condition.fieldName;
+        TokenType operator = condition.operator;
+        Object value = condition.value;
+
+        // Check if there's an index on this field
+        if (!table.hasIndex(fieldName)) {
+            return null;
+        }
+
+        // Only support equals for now (can be extended)
+        if (operator == TokenType.EQUALS) {
+            return table.findByFieldWithIndex(fieldName, value, operator);
+        }
+
+        // For other operators, fall back to full scan
+        return null;
+    }
+
+    /**
      * Parses a COUNT command.
      * Syntax: COUNT <entity_type_plural> [GIVEN <conditions>]
      *
@@ -379,8 +421,12 @@ public class Parser {
         if (check(TokenType.GIVEN)) {
             advance();
             List<List<Condition>> orGroups = parseConditions();
-            Predicate<Record> predicate = buildOrPredicate(orGroups);
-            results = table.find(predicate);
+            // Try to use index for simple single-condition queries
+            results = tryIndexLookup(table, orGroups);
+            if (results == null) {
+                Predicate<Record> predicate = buildOrPredicate(orGroups);
+                results = table.find(predicate);
+            }
         } else {
             results = table.findAll();
         }
@@ -546,10 +592,10 @@ public class Parser {
     }
 
     /**
-     * Parses a MIN or MAX aggregate command.
-     * Syntax: MIN|MAX <entity_type_plural> [GIVEN <conditions>] FIELD <field_name>
+     * Parses a MIN, MAX, AVG, or SUM aggregate command.
+     * Syntax: MIN|MAX|AVG|SUM <entity_type_plural> [GIVEN <conditions>] FIELD <field_name>
      *
-     * @param type the aggregate type (MIN or MAX)
+     * @param type the aggregate type (MIN, MAX, AVG, or SUM)
      * @return a ParseResult containing the result of the aggregate operation
      */
     private ParseResult parseAggregate(TokenType type) {
@@ -564,24 +610,41 @@ public class Parser {
         }
 
         Predicate<Record> predicate = record -> true;
+        List<Record> results;
         if (check(TokenType.GIVEN)) {
             advance();
             List<List<Condition>> orGroups = parseConditions();
-            predicate = buildOrPredicate(orGroups);
+            // Try to use index for simple single-condition queries
+            results = tryIndexLookup(table, orGroups);
+            if (results == null) {
+                predicate = buildOrPredicate(orGroups);
+                results = table.find(predicate);
+            }
+        } else {
+            results = table.findAll();
         }
 
         consume(TokenType.FIELD, "Expected FIELD keyword after " + type + " conditions");
         Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after FIELD keyword");
         String fieldName = fieldToken.getLexeme();
-
-        List<Record> results = table.find(predicate);
         if (results.isEmpty()) {
             return ParseResult.success("No records found in " + tableName + " for " + type + " calculation", (Double) null);
         }
 
         try {
-            double aggregateValue = type == TokenType.MIN ? Double.MAX_VALUE : -Double.MAX_VALUE;
+            double aggregateValue;
+            boolean isAvgOrSum = (type == TokenType.AVG || type == TokenType.SUM);
+
+            if (isAvgOrSum) {
+                // For AVG and SUM, start with 0 and sum all values
+                aggregateValue = 0.0;
+            } else {
+                // For MIN and MAX, initialize with extreme values
+                aggregateValue = type == TokenType.MIN ? Double.MAX_VALUE : -Double.MAX_VALUE;
+            }
+
             boolean foundNumeric = false;
+            int numericCount = 0;
 
             for (Record record : results) {
                 Object val = record.getField(fieldName);
@@ -589,10 +652,14 @@ public class Parser {
                     double num = ((Number) val).doubleValue();
                     if (type == TokenType.MIN) {
                         aggregateValue = Math.min(aggregateValue, num);
-                    } else {
+                    } else if (type == TokenType.MAX) {
                         aggregateValue = Math.max(aggregateValue, num);
+                    } else {
+                        // AVG or SUM - accumulate sum
+                        aggregateValue += num;
                     }
                     foundNumeric = true;
+                    numericCount++;
                 } else if (val != null) {
                     return ParseResult.error(type + " calculation failed: Field '" + fieldName + "' contains non-numeric value: " + val);
                 }
@@ -600,6 +667,11 @@ public class Parser {
 
             if (!foundNumeric) {
                 return ParseResult.error(type + " calculation failed: No numeric values found in field '" + fieldName + "'");
+            }
+
+            // For AVG, divide by count
+            if (type == TokenType.AVG) {
+                aggregateValue = aggregateValue / numericCount;
             }
 
             return ParseResult.success(type + " " + fieldName + " in " + tableName + " is " + aggregateValue, aggregateValue);
@@ -874,13 +946,30 @@ public class Parser {
     }
 
     /**
+     * Parses a LIST command (QUERIES or INDEXES).
+     * Syntax: LIST QUERIES | LIST INDEXES
+     *
+     * @return a ParseResult containing the list of defined queries or indexes
+     */
+    private ParseResult parseListCommand() {
+        consume(TokenType.LIST, "Expected LIST keyword");
+
+        if (check(TokenType.QUERIES)) {
+            return parseListQueries();
+        } else if (check(TokenType.INDEXES)) {
+            return parseListIndexes();
+        } else {
+            return ParseResult.error("Expected QUERIES or INDEXES after LIST");
+        }
+    }
+
+    /**
      * Parses a LIST QUERIES command.
      * Syntax: LIST QUERIES
      *
      * @return a ParseResult containing the list of defined queries
      */
     private ParseResult parseListQueries() {
-        consume(TokenType.LIST, "Expected LIST keyword");
         consume(TokenType.QUERIES, "Expected QUERIES keyword after LIST");
 
         java.util.Map<String, NamedQuery> queries = database.getNamedQueriesMap();
@@ -907,6 +996,256 @@ public class Parser {
         }
 
         return ParseResult.success(sb.toString().trim());
+    }
+
+    /**
+     * Parses a LIST INDEXES command.
+     * Syntax: LIST INDEXES
+     *
+     * @return a ParseResult containing the list of defined indexes
+     */
+    private ParseResult parseListIndexes() {
+        consume(TokenType.INDEXES, "Expected INDEXES keyword after LIST");
+
+        StringBuilder sb = new StringBuilder();
+        int totalIndexes = 0;
+
+        for (String tableName : database.getTableNames()) {
+            Table table = database.getTable(tableName);
+            List<Index> tableIndexes = table.getIndexes();
+            if (!tableIndexes.isEmpty()) {
+                if (totalIndexes == 0) {
+                    sb.append("Defined indexes:\n");
+                }
+                for (Index index : tableIndexes) {
+                    sb.append("  ").append(tableName).append(".").append(index.getFieldName()).append("\n");
+                    totalIndexes++;
+                }
+            }
+        }
+
+        if (totalIndexes == 0) {
+            return ParseResult.success("No indexes defined");
+        }
+
+        return ParseResult.success(sb.toString().trim());
+    }
+
+    /**
+     * Parses a CREATE INDEX command.
+     * Syntax: CREATE INDEX ON table_name field_name
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseCreateIndex() {
+        consume(TokenType.CREATE, "Expected CREATE keyword");
+        consume(TokenType.INDEX, "Expected INDEX keyword after CREATE");
+        consume(TokenType.ON, "Expected ON keyword after INDEX");
+
+        Token tableToken = consumeEntityType("Expected table name after ON");
+        String tableName = singularizeTableName(tableToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name after table name");
+        String fieldName = fieldToken.getLexeme();
+
+        try {
+            table.createIndex(fieldName);
+            return ParseResult.success("Index created on " + tableName + "." + fieldName);
+        } catch (IllegalArgumentException e) {
+            return ParseResult.error(e.getMessage());
+        }
+    }
+
+    /**
+     * Parses a SEED DATABASE command.
+     * Syntax: SEED DATABASE <table_name> <field_1> <field_2> ... N
+     * Only existing tables can be populated.
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseSeedDatabase() {
+        consume(TokenType.SEED, "Expected SEED keyword");
+        consume(TokenType.DATABASE, "Expected DATABASE keyword after SEED");
+
+        // Get table name
+        Token tableToken = consumeEntityType("Expected table name after DATABASE");
+        String tableName = singularizeTableName(tableToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        // Collect field names until we find the count (INTEGER)
+        java.util.List<String> fieldNames = new ArrayList<>();
+        while (!isAtEnd() && !check(TokenType.EOF)) {
+            if (check(TokenType.INTEGER)) {
+                break;
+            }
+            if (check(TokenType.IDENTIFIER)) {
+                Token fieldToken = consume(TokenType.IDENTIFIER, "Expected field name");
+                fieldNames.add(fieldToken.getLexeme());
+            } else {
+                Token unexpected = peek();
+                return ParseResult.error("Unexpected token '" + unexpected.getLexeme() +
+                        "' at position " + unexpected.getPosition());
+            }
+        }
+
+        if (fieldNames.isEmpty()) {
+            return ParseResult.error("SEED DATABASE requires at least one field name");
+        }
+
+        // Get the count (N)
+        Token countToken = consume(TokenType.INTEGER, "Expected number of records at end");
+        long count = (long) countToken.getLiteral();
+
+        if (count <= 0) {
+            return ParseResult.error("Record count must be positive");
+        }
+
+        if (count > 100000) {
+            return ParseResult.error("Record count cannot exceed 100000");
+        }
+
+        // Generate and insert random records
+        int insertedCount = 0;
+        java.util.Random random = new java.util.Random();
+
+        String[] sampleNames = {"Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta",
+                "Iota", "Kappa", "Lambda", "Mu", "Nu", "Xi", "Omicron", "Pi", "Rho", "Sigma",
+                "Tau", "Upsilon", "Phi", "Chi", "Psi", "Omega", "Nova", "Pulsar", "Quasar", "Nebula",
+                "Cosmos", "Astro", "Celestial", "Stellar", "Lunar", "Solar", "Galaxy", "Comet"};
+
+        String[] sampleStatuses = {"Active", "Pending", "Inactive", "Suspended", "Verified", "New", "Approved", "Rejected"};
+
+        for (int i = 0; i < count; i++) {
+            Record.RecordBuilder builder = Record.builder();
+
+            for (String fieldName : fieldNames) {
+                // Generate random value based on field name patterns
+                Object value = generateRandomValue(fieldName, random, sampleNames, sampleStatuses);
+                builder.field(fieldName, value);
+            }
+
+            try {
+                Record record = builder.build();
+                table.insert(record);
+                insertedCount++;
+            } catch (Exception e) {
+                // Continue with next record if one fails (e.g., constraint violation)
+            }
+        }
+
+        return ParseResult.success("Seeded " + insertedCount + " record(s) into " + tableName, insertedCount);
+    }
+
+    /**
+     * Parses a TRUNCATE TABLE command.
+     * Syntax: TRUNCATE TABLE <table_name>
+     * This is a risky operation that clears all data - requires confirmation.
+     *
+     * @return a ParseResult indicating success or failure
+     */
+    private ParseResult parseTruncateTable() {
+        consume(TokenType.TRUNCATE, "Expected TRUNCATE keyword");
+        consume(TokenType.TABLE, "Expected TABLE keyword after TRUNCATE");
+
+        Token tableToken = consumeEntityType("Expected table name after TABLE");
+        String tableName = singularizeTableName(tableToken.getLexeme());
+
+        Table table = database.getTable(tableName);
+        if (table == null) {
+            return ParseResult.error("Table '" + tableName + "' does not exist");
+        }
+
+        // Confirmation prompt for risky operation
+        System.out.println("WARNING: TRUNCATE TABLE " + tableName + " will permanently delete ALL records.");
+        System.out.print("Are you sure you want to continue? (yes/no): ");
+
+        try {
+            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(System.in));
+            String response = reader.readLine();
+            if (response == null || !response.trim().equalsIgnoreCase("yes")) {
+                return ParseResult.success("TRUNCATE TABLE " + tableName + " cancelled by user");
+            }
+        } catch (java.io.IOException e) {
+            return ParseResult.error("Failed to read confirmation: " + e.getMessage());
+        }
+
+        // Perform single table-level truncate operation
+        long deletedCount = table.truncate();
+        return ParseResult.success("Truncated " + tableName + " (deleted " + deletedCount + " record(s))", (int) Math.min(deletedCount, Integer.MAX_VALUE));
+    }
+
+    /**
+     * Generates a random value based on field name patterns.
+     */
+    private Object generateRandomValue(String fieldName, java.util.Random random,
+                                       String[] sampleNames, String[] sampleStatuses) {
+        String lowerField = fieldName.toLowerCase();
+
+        // Generate based on common field name patterns
+        if (lowerField.contains("name") || lowerField.contains("title")) {
+            return sampleNames[random.nextInt(sampleNames.length)] + " " +
+                    sampleNames[random.nextInt(sampleNames.length)];
+        }
+
+        if (lowerField.contains("status") || lowerField.contains("state")) {
+            return sampleStatuses[random.nextInt(sampleStatuses.length)];
+        }
+
+        if (lowerField.contains("rating") || lowerField.contains("score") || lowerField.contains("level")) {
+            return (long) (random.nextInt(5) + 1); // 1-5
+        }
+
+        if (lowerField.contains("price") || lowerField.contains("amount") || lowerField.contains("cost")) {
+            return Math.round((random.nextDouble() * 999 + 1) * 100.0) / 100.0; // 1.00-1000.00
+        }
+
+        if (lowerField.contains("stock") || lowerField.contains("quantity") || lowerField.contains("count") ||
+                lowerField.contains("inventory")) {
+            return (long) (random.nextInt(1000) + 1); // 1-1000
+        }
+
+        if (lowerField.contains("age") || lowerField.contains("year")) {
+            return (long) (random.nextInt(100) + 1); // 1-100
+        }
+
+        if (lowerField.contains("id")) {
+            return (long) (random.nextInt(100000) + 1); // 1-100000
+        }
+
+        if (lowerField.contains("percent") || lowerField.contains("rate")) {
+            return Math.round(random.nextDouble() * 100 * 100.0) / 100.0; // 0.00-100.00
+        }
+
+        if (lowerField.contains("active") || lowerField.contains("enabled") || lowerField.contains("valid")) {
+            return random.nextBoolean();
+        }
+
+        if (lowerField.contains("email") || lowerField.contains("mail")) {
+            return sampleNames[random.nextInt(sampleNames.length)].toLowerCase() +
+                    (random.nextInt(1000)) + "@example.com";
+        }
+
+        if (lowerField.contains("phone") || lowerField.contains("mobile")) {
+            return String.format("555-%04d-%04d", random.nextInt(10000), random.nextInt(10000));
+        }
+
+        if (lowerField.contains("date") || lowerField.contains("time")) {
+            long now = System.currentTimeMillis();
+            long yearAgo = now - (365L * 24 * 60 * 60 * 1000);
+            return new java.util.Date(yearAgo + (long) (random.nextDouble() * (now - yearAgo)));
+        }
+
+        // Default: generate a random string
+        return sampleNames[random.nextInt(sampleNames.length)] + random.nextInt(10000);
     }
 
     /**

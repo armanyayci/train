@@ -515,6 +515,75 @@ public class Demo {
         executeCommand(database, minNameError);
         System.out.println();
 
+        // ===== AVG and SUM Aggregate Commands =====
+        System.out.println("\n=== AVG and SUM Aggregate Commands ===\n");
+
+        String avgRating = "AVG SUPPLIERS FIELD RATING";
+        System.out.println("Command: " + avgRating);
+        executeCommand(database, avgRating);
+        System.out.println();
+
+        String sumStock = "SUM PRODUCTS FIELD STOCK";
+        System.out.println("Command: " + sumStock);
+        executeCommand(database, sumStock);
+        System.out.println();
+
+        String avgRatingActive = "AVG SUPPLIERS GIVEN STATUS = \"Active\" FIELD RATING";
+        System.out.println("Command: " + avgRatingActive);
+        executeCommand(database, avgRatingActive);
+        System.out.println();
+
+        String sumStockAffordable = "SUM PRODUCTS GIVEN PRICE < 50 FIELD STOCK";
+        System.out.println("Command: " + sumStockAffordable);
+        executeCommand(database, sumStockAffordable);
+        System.out.println();
+
+        // Error case: non-numeric field for AVG
+        String avgNameError = "AVG SUPPLIERS FIELD name";
+        System.out.println("Command: " + avgNameError);
+        executeCommand(database, avgNameError);
+        System.out.println();
+
+        // Error case: non-numeric field for SUM
+        String sumNameError = "SUM SUPPLIERS FIELD name";
+        System.out.println("Command: " + sumNameError);
+        executeCommand(database, sumNameError);
+        System.out.println();
+
+        // ===== INDEX Commands =====
+        System.out.println("\n=== INDEX Commands ===\n");
+
+        String createIndexRating = "CREATE INDEX ON SUPPLIERS RATING";
+        System.out.println("Command: " + createIndexRating);
+        executeCommand(database, createIndexRating);
+        System.out.println();
+
+        String createIndexPrice = "CREATE INDEX ON PRODUCTS PRICE";
+        System.out.println("Command: " + createIndexPrice);
+        executeCommand(database, createIndexPrice);
+        System.out.println();
+
+        String listIndexes = "LIST INDEXES";
+        System.out.println("Command: " + listIndexes);
+        executeCommand(database, listIndexes);
+        System.out.println();
+
+        // Fetch using index (simple equality on indexed field)
+        String fetchByRating = "FETCH SUPPLIERS GIVEN RATING = 5";
+        System.out.println("Command: " + fetchByRating);
+        executeCommand(database, fetchByRating);
+        System.out.println();
+
+        String countByPrice = "COUNT PRODUCTS GIVEN PRICE = 99.99";
+        System.out.println("Command: " + countByPrice);
+        executeCommand(database, countByPrice);
+        System.out.println();
+
+        String avgWithIndex = "AVG SUPPLIERS GIVEN RATING = 5 FIELD RATING";
+        System.out.println("Command: " + avgWithIndex);
+        executeCommand(database, avgWithIndex);
+        System.out.println();
+
         // ===== HISTORY Commands =====
         System.out.println("\n=== HISTORY Commands ===\n");
 

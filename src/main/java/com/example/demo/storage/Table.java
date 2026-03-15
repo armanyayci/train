@@ -1,5 +1,6 @@
 package com.example.demo.storage;
 
+import com.example.demo.lexer.TokenType;
 import com.example.demo.model.Record;
 
 import java.io.Serializable;
@@ -23,6 +24,7 @@ public class Table implements Serializable {
     private final Set<String> columns;
     private transient List<Constraint> constraints;
     private transient Object columnLock = new Object();
+    private final ConcurrentHashMap<String, Index> indexes;
 
     /**
      * Creates a new table with the specified name.
@@ -38,6 +40,7 @@ public class Table implements Serializable {
         this.recordCount = new AtomicLong(0);
         this.columns = new HashSet<>();
         this.constraints = Collections.synchronizedList(new ArrayList<>());
+        this.indexes = new ConcurrentHashMap<>();
     }
 
     /**
@@ -47,6 +50,16 @@ public class Table implements Serializable {
         in.defaultReadObject();
         this.columnLock = new Object();
         this.constraints = Collections.synchronizedList(new ArrayList<>());
+        // Initialize indexes if null (for backward compatibility)
+        try {
+            java.lang.reflect.Field field = Table.class.getDeclaredField("indexes");
+            field.setAccessible(true);
+            if (field.get(this) == null) {
+                field.set(this, new ConcurrentHashMap<String, Index>());
+            }
+        } catch (Exception e) {
+            // Should not happen
+        }
     }
 
     /**
@@ -104,6 +117,16 @@ public class Table implements Serializable {
         if (previous == null) {
             recordCount.incrementAndGet();
         }
+
+        // Update indexes
+        for (Index index : indexes.values()) {
+            if (previous != null) {
+                index.updateRecord(previous, record);
+            } else {
+                index.addRecord(record);
+            }
+        }
+
         return previous;
     }
 
@@ -213,6 +236,10 @@ public class Table implements Serializable {
             Record original = targets.get(id);
             if (records.replace(id, original, updatedRecord)) {
                 updatedCount.incrementAndGet();
+                // Update indexes
+                for (Index index : indexes.values()) {
+                    index.updateRecord(original, updatedRecord);
+                }
             }
         });
 
@@ -237,6 +264,10 @@ public class Table implements Serializable {
         Record removed = records.remove(id);
         if (removed != null) {
             recordCount.decrementAndGet();
+            // Update indexes
+            for (Index index : indexes.values()) {
+                index.removeRecord(removed);
+            }
         }
         return removed;
     }
@@ -254,6 +285,10 @@ public class Table implements Serializable {
         records.entrySet().removeIf(entry -> {
             if (predicate.test(entry.getValue())) {
                 count[0]++;
+                // Update indexes
+                for (Index index : indexes.values()) {
+                    index.removeRecord(entry.getValue());
+                }
                 return true;
             }
             return false;
@@ -323,6 +358,147 @@ public class Table implements Serializable {
      */
     public List<Record> findAll() {
         return new ArrayList<>(records.values());
+    }
+
+    /**
+     * Creates an index on the specified field.
+     *
+     * @param fieldName the name of the field to index
+     * @return the created index
+     * @throws IllegalArgumentException if index already exists or fieldName is invalid
+     */
+    public Index createIndex(String fieldName) {
+        Objects.requireNonNull(fieldName, "Field name cannot be null");
+        String normalizedField = fieldName.trim().toLowerCase();
+
+        if (indexes.containsKey(normalizedField)) {
+            throw new IllegalArgumentException("Index already exists on field '" + fieldName + "'");
+        }
+
+        Index index = new Index(name, fieldName);
+        // Build index from existing records
+        index.rebuild(records.values());
+        indexes.put(normalizedField, index);
+        return index;
+    }
+
+    /**
+     * Gets an index by field name.
+     *
+     * @param fieldName the name of the field
+     * @return the index, or null if not found
+     */
+    public Index getIndex(String fieldName) {
+        if (fieldName == null) {
+            return null;
+        }
+        return indexes.get(fieldName.trim().toLowerCase());
+    }
+
+    /**
+     * Checks if an index exists on the specified field.
+     *
+     * @param fieldName the name of the field
+     * @return true if an index exists on the field
+     */
+    public boolean hasIndex(String fieldName) {
+        if (fieldName == null) {
+            return false;
+        }
+        return indexes.containsKey(fieldName.trim().toLowerCase());
+    }
+
+    /**
+     * Gets all indexes defined on this table.
+     *
+     * @return a list of all indexes
+     */
+    public List<Index> getIndexes() {
+        return new ArrayList<>(indexes.values());
+    }
+
+    /**
+     * Removes an index from the specified field.
+     *
+     * @param fieldName the name of the field
+     * @return true if the index was removed, false if it didn't exist
+     */
+    public boolean removeIndex(String fieldName) {
+        if (fieldName == null) {
+            return false;
+        }
+        return indexes.remove(fieldName.trim().toLowerCase()) != null;
+    }
+
+    /**
+     * Truncates the table by removing all records in a single operation.
+     * This is more efficient than deleteIf with a true predicate as it
+     * performs a table-level clear operation.
+     * Note: This operation also clears all indexes.
+     *
+     * @return the number of records that were deleted
+     */
+    public long truncate() {
+        long count = recordCount.get();
+        records.clear();
+        recordCount.set(0);
+
+        // Clear all indexes
+        for (Index index : indexes.values()) {
+            index.rebuild(java.util.Collections.emptyList());
+        }
+
+        return count;
+    }
+
+    /**
+     * Finds records using an index if available, otherwise falls back to full scan.
+     *
+     * @param fieldName the field to search on
+     * @param value the value to compare
+     * @param operator the comparison operator (EQUALS, GREATER_THAN, LESS_THAN, etc.)
+     * @return a list of matching records
+     */
+    public List<Record> findByFieldWithIndex(String fieldName, Object value, TokenType operator) {
+        Index index = getIndex(fieldName);
+        if (index != null) {
+            // Use index for faster lookup
+            Set<String> matchingIds = new HashSet<>();
+            switch (operator) {
+                case EQUALS:
+                    matchingIds = index.findByValue(value);
+                    break;
+                case GREATER_THAN:
+                    matchingIds = index.findByValueGreaterThan(value);
+                    break;
+                case LESS_THAN:
+                    matchingIds = index.findByValueLessThan(value);
+                    break;
+                case GREATER_THAN_OR_EQUAL:
+                    matchingIds = index.findByValueGreaterThanOrEqual(value);
+                    break;
+                case LESS_THAN_OR_EQUAL:
+                    matchingIds = index.findByValueLessThanOrEqual(value);
+                    break;
+                case NOT_EQUAL:
+                    matchingIds = index.findByValueNotEqual(value);
+                    break;
+                default:
+                    // Fall back to full scan for unsupported operators
+                    return findByField(fieldName, value);
+            }
+            List<Record> results = new ArrayList<>();
+            for (String id : matchingIds) {
+                Record record = records.get(id);
+                if (record != null) {
+                    results.add(record);
+                }
+            }
+            return results;
+        } else {
+            // Fall back to full scan
+            return findByField(fieldName, value);
+        }
     }
 
     /**
