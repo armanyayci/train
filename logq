@@ -1,0 +1,13 @@
+#!/bin/bash
+# LogQ - Log Query Tool wrapper script
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+JAR_FILE="$SCRIPT_DIR/target/logq-1.0.0-all.jar"
+
+if [ ! -f "$JAR_FILE" ]; then
+    echo "Error: JAR file not found at $JAR_FILE" >&2
+    echo "Please build the project first with: cd logq && mvn clean package" >&2
+    exit 1
+fi
+
+java --enable-preview -jar "$JAR_FILE" "$@"
